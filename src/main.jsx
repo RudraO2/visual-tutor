@@ -1,35 +1,23 @@
-// src/main.jsx
-import React, { Suspense, lazy } from 'react';
+// src/main.jsx (Updated)
+import React from 'react';
 import { createRoot } from 'react-dom/client';
 import { BrowserRouter, Routes, Route } from 'react-router-dom';
 import './index.css'; // Global styles
-import ErrorBoundary from './ErrorBoundary.jsx';
-
-// App pulls in reactflow, two LLM SDKs, dagre and katex — landing-page
-// visitors shouldn't pay for any of that until they actually navigate in.
-const App = lazy(() => import('./App.jsx'));
-const LandingPage = lazy(() => import('./LandingPage.jsx'));
-
-const RouteFallback = () => (
-  <div className="route-loading-fallback" role="status" aria-live="polite">
-    Loading…
-  </div>
-);
+import App from './App.jsx';
+import LandingPage from './LandingPage.jsx';
+// Dev-only route for visually QA-ing all 8 widgets with fixture data (see src/dev/WidgetGallery.jsx).
+// This import (and the route below) are dead code in production: Vite inlines
+// import.meta.env.DEV to `false` there, so Rollup drops both the branch and the import.
+import WidgetGallery from './dev/WidgetGallery.jsx';
 
 createRoot(document.getElementById('root')).render(
   <React.StrictMode>
-    <ErrorBoundary
-      fallbackTitle="Visual Tutor hit a snag"
-      fallbackMessage="Please try again — if the problem persists, refreshing the page usually clears it."
-    >
-      <BrowserRouter>
-        <Suspense fallback={<RouteFallback />}>
-          <Routes>
-            <Route path="/" element={<LandingPage />} />
-            <Route path="/app" element={<App />} />
-          </Routes>
-        </Suspense>
-      </BrowserRouter>
-    </ErrorBoundary>
+    <BrowserRouter>
+      <Routes>
+        <Route path="/" element={<LandingPage />} />
+        <Route path="/app" element={<App />} />
+        {import.meta.env.DEV && <Route path="/dev/widgets" element={<WidgetGallery />} />}
+      </Routes>
+    </BrowserRouter>
   </React.StrictMode>
 );

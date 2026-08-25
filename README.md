@@ -1,62 +1,104 @@
 # Visual Tutor
 
-An AI-powered study tool: describe any topic, get a hierarchical knowledge map, click into any concept for an interactive worked-example visualization, chat with a tutor that checks your reasoning (including photos of your own work), and review what you've learned with spaced-repetition practice questions that persist across sessions.
+An AI study workspace: enter a topic and it generates a mind map, purpose-built interactive
+visualizations for each concept, and an AI tutor ("Tanya") that knows what you're currently
+looking at.
 
-## Features
+## How visualizations work
 
-- **Knowledge map** — Groq generates a hierarchical breakdown of a topic (root concept → branches → sub-concepts); the client lays it out with `dagre` and validates the structure before rendering, so a malformed response fails loudly instead of rendering a broken graph.
-- **Interactive visualizations** — clicking a node asks Gemini for a self-contained interactive widget structured around a worked example followed by guided practice with feedback, scaffolded to the learner's stated level. Runs in a sandboxed iframe with no access to the parent page.
-- **AI tutor ("Tanya")** — a Groq-backed, vision-capable chat tutor that periodically asks the learner to explain concepts back (self-explanation checkpoints) and can diagnose a photographed attempt at a problem rather than just captioning it.
-- **Retrieval practice** — on-demand quiz generation per concept, scheduled with a client-side SM-2 spaced-repetition algorithm (localStorage-backed) and a cross-session "due for review" queue.
+Rather than asking an LLM to freely write a whole HTML/CSS/JS page for every concept (slow,
+visually inconsistent, and a real sandbox-escape risk to serve), the model instead picks from a
+curated library of hand-built, polished interactive widgets and fills in structured, validated
+parameters:
 
-The React app is a static SPA; Groq and Gemini calls go through two small Vercel serverless functions (`/api/groq`, `/api/gemini`) that hold the API keys server-side, so no key ever reaches the browser. Study progress lives in the browser's `localStorage`.
+- `function_graph`, `number_line` — continuous math (built on [Mafs](https://mafs.dev))
+- `process_flow`, `comparison_table`, `labeled_diagram`, `flash_concept_stack` — hand-rolled
+- `data_chart` — a small hand-rolled SVG bar/line renderer
+- `custom_html` — a hardened, sandboxed fallback used only when nothing else fits
+
+See `src/lib/schemas/visualization.js` for the exact contract and
+`src/features/visualization/` for the renderer/widget library. Many widgets embed a
+"micro-check" (a genuine, checkable question) — answering one updates a per-node **mastery**
+state (not-started / explored / checked), tracked locally per topic in `localStorage`
+(`src/lib/mastery.js`) so a return visit can pick up where you left off.
+
+## Architecture
+
+- **Frontend:** React 19 + Vite, Tailwind CSS v4 (design tokens in `src/styles/theme.css`),
+  React Router, ReactFlow (mind map), Framer Motion.
+- **Backend:** Vercel serverless functions under `api/` proxy the Groq and Gemini calls —
+  **API keys are never sent to the browser.** See `api/mindmap.js`, `api/visualize.js`,
+  `api/tutor.js` (streamed chat).
+- **Validation:** All AI JSON output is validated with `zod` (`src/lib/schemas/`); an invalid
+  visualization gets one retry, then falls back to `custom_html`.
+
+## Local development
+
+Requires Node 20+.
+
+```bash
+npm install
+npm run dev
+```
+
+`vite.config.js` includes a small dev-only plugin (`dev/vite-api-shim.js`) that mounts the
+`api/*.js` handlers as middleware, so `npm run dev` alone exercises the real request/response
+code paths — no Vercel CLI or login required for day-to-day iteration.
+
+### Developing without API keys
+
+```bash
+npm run dev:mock
+```
+
+Runs the dev server with `MOCK_AI=1`, which swaps in canned fixtures for every AI call
+(`dev/mockAi.js`) — the full flow (mind map → node click → all 8 widgets → micro-checks →
+mastery → "explain differently" → chat) works end-to-end with zero real API keys.
+
+There's also a dev-only widget gallery at **`/dev/widgets`** that renders all 8 widgets against
+fixture data directly, for fast visual QA without any AI round trip.
 
 ## Configuration
 
-Requires API keys for Groq and Google Gemini.
+Server-side environment variables (no `VITE_` prefix — these must never be exposed to the
+client):
 
-1. Get keys from [Groq Cloud](https://console.groq.com/keys) and [Google AI Studio](https://aistudio.google.com/app/apikey).
-2. Copy `.env.example` to `.env` and fill in:
-   ```env
-   GROQ_API_KEY=your_groq_api_key
-   GEMINI_API_KEY=your_gemini_api_key
-   ```
-   No `VITE_` prefix — these must stay server-only, or Vite will bundle them into client JS. In production (Vercel), set these as project environment variables instead of a committed `.env` file.
-
-   Features tied to a missing key are disabled with a visible notice (checked via `/api/status`, which reports presence only, never the key values).
-
-## Running locally
-
-This app needs the `/api` functions running alongside Vite, so use the Vercel CLI rather than `vite` directly:
-
-```bash
-npm install -g vercel   # once
-npm install
-vercel dev
+```env
+GROQ_API_KEY=your_groq_api_key
+GEMINI_API_KEY=your_gemini_api_key
 ```
 
-`npm run dev` alone will start the SPA but the Groq/Gemini proxy routes won't be served, so mind maps, visualizations, chat, and quizzes will fail.
-
-Build for production with `npm run build`; deploy with `vercel --prod` (or push to a Vercel-connected GitHub repo).
+Get keys from [Groq Cloud](https://console.groq.com/keys) and
+[Google AI Studio](https://aistudio.google.com/app/apikey). Set them in Vercel's project
+settings for deployment, or in `.env.local` for `npx vercel dev`.
 
 ## Project structure
 
 ```
-src/
-  App.jsx              Main app shell and state
-  LandingPage.jsx       Landing route
-  MindMapViewer.jsx     reactflow rendering of the knowledge map
-  VisualizationViewer.jsx  Sandboxed iframe for generated visualizations
-  Chatbot.jsx           Tutor chat UI (markdown + KaTeX rendering)
-  NodeQuiz.jsx           Per-concept quiz generation + review UI
-  QuizPanel.jsx          Shared question/reveal/rate component
-  ReviewQueue.jsx        Cross-topic spaced-repetition due queue
-  prompts.js             All LLM prompts, centralized
-  graphLayout.js          dagre layout + mind-map JSON validation
-  srs.js                  SM-2 scheduler + localStorage persistence
-  ErrorBoundary.jsx       Top-level and per-panel error recovery
+.
+├── api/                        # Vercel serverless functions (Groq/Gemini proxy)
+│   └── _lib/                   # Lazily-constructed API clients + error helpers
+├── dev/                        # Dev-only tooling: API shim + mock AI fixtures
+├── src/
+│   ├── App.jsx                 # Main workspace: mind map + chat + visualization
+│   ├── LandingPage.jsx
+│   ├── MindMapViewer.jsx       # ReactFlow wrapper with mastery badges
+│   ├── Chatbot.jsx             # Streamed chat, markdown + KaTeX rendering
+│   ├── dev/WidgetGallery.jsx   # Dev-only route: /dev/widgets
+│   ├── features/visualization/ # Widget registry, renderer, actions, widgets/
+│   ├── hooks/                  # useMindMap, useVisualization, useMastery
+│   ├── lib/
+│   │   ├── schemas/            # zod schemas (shared by client + api/)
+│   │   ├── prompts/            # System prompt builders (shared by client + api/)
+│   │   └── mastery.js          # localStorage-backed mastery tracking
+│   └── styles/theme.css        # Tailwind v4 design tokens
+├── index.html
+├── vite.config.js
+└── vercel.json
 ```
 
-## Technologies
+## Building for production
 
-React 19, Vite, React Router, `reactflow`, `dagre`, `groq-sdk`, `@google/generative-ai`, `marked` + `katex` (bundled) + `DOMPurify` for the chat markdown pipeline, Framer Motion for the landing page.
+```bash
+npm run build
+```

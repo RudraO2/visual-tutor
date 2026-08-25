@@ -1,85 +1,76 @@
-// src/LandingPage.jsx (Complete Code)
-import React, { useEffect } from 'react'; // Import useEffect
+import React, { useEffect } from 'react';
 import { Link } from 'react-router-dom';
 import { motion } from 'framer-motion';
-import './LandingPage.css';
+import { PenLine, Sparkles, MousePointerClick, MessageSquareText, Bot } from 'lucide-react';
 
-// Animation variants (optional but good for organization)
+const MotionDiv = motion.div;
+
 const containerVariants = {
   hidden: { opacity: 0 },
-  visible: {
-    opacity: 1,
-    transition: { staggerChildren: 0.3, delayChildren: 0.2 }
-  },
+  visible: { opacity: 1, transition: { staggerChildren: 0.15, delayChildren: 0.1 } },
 };
 
 const itemVariants = {
-  hidden: { y: 20, opacity: 0 },
-  visible: { y: 0, opacity: 1, transition: { type: 'spring', stiffness: 100 } },
+  hidden: { y: 16, opacity: 0 },
+  visible: { y: 0, opacity: 1, transition: { type: 'spring', stiffness: 120 } },
 };
 
-function LandingPage() {
+const steps = [
+  { icon: PenLine, title: 'Enter a topic & level', body: 'Type the subject you want to explore and pick your current understanding level.' },
+  { icon: Sparkles, title: 'Generate a mind map', body: 'A concept map of the topic is generated in seconds.' },
+  { icon: MousePointerClick, title: 'Explore & visualize', body: 'Click any node to get a purpose-built interactive visualization for that concept.' },
+  { icon: MessageSquareText, title: 'Ask Tanya', body: 'Chat with your AI tutor about what you\'re seeing — she knows what\'s on screen.' },
+];
 
-  // --- ADDED useEffect ---
-  // Set a flag in sessionStorage when the landing page loads
+function LandingPage() {
   useEffect(() => {
     sessionStorage.setItem('visitedLanding', 'true');
-    console.log("Landed on Landing Page, setting session flag.");
-  }, []); // Empty dependency array ensures this runs only once on mount
-  // --- END ADDED useEffect ---
+  }, []);
 
   return (
-    <motion.div
-      className="landing-container"
+    <MotionDiv
       variants={containerVariants}
       initial="hidden"
       animate="visible"
+      className="min-h-screen bg-[var(--color-canvas)]"
     >
-      {/* --- Hero Section --- */}
-      <motion.section className="hero-section" variants={itemVariants}>
-        <h1>Welcome to the Learning Adventure Crafter!</h1>
-        <p>Generate interactive mind maps, visualizations, and chat with an AI tutor about any topic.</p>
-      </motion.section>
+      <div className="mx-auto max-w-4xl px-6 py-20 text-center">
+        <MotionDiv variants={itemVariants} className="mb-10">
+          <div className="mx-auto mb-5 flex h-14 w-14 items-center justify-center rounded-2xl bg-[var(--accent)] text-white">
+            <Bot size={28} />
+          </div>
+          <h1 className="text-4xl font-semibold tracking-tight text-ink-800 sm:text-5xl">Visual Tutor</h1>
+          <p className="mx-auto mt-4 max-w-xl text-lg text-ink-500">
+            Turn any topic into an interactive mind map, purpose-built visualizations, and a tutor who knows what you're looking at.
+          </p>
+        </MotionDiv>
 
-      {/* --- How it Works Section --- */}
-      <motion.section className="workflow-section" variants={itemVariants}>
-        <h2>How It Works</h2>
-        <motion.div className="steps-container" variants={containerVariants}>
-          {/* Step 1 */}
-          <motion.div className="step" variants={itemVariants}>
-            <span className="step-icon">📝</span>
-            <h3>1. Enter Topic & Level</h3>
-            <p>Type the subject you want to explore and select your current understanding level.</p>
-          </motion.div>
-          {/* Step 2 */}
-          <motion.div className="step" variants={itemVariants}>
-            <span className="step-icon">✨</span>
-            <h3>2. Generate Magic Map</h3>
-            <p>Click the button to create a visual mind map of the topic's key concepts.</p>
-          </motion.div>
-          {/* Step 3 */}
-          <motion.div className="step" variants={itemVariants}>
-            <span className="step-icon">🖱️</span>
-            <h3>3. Explore & Visualize</h3>
-            <p>Click on any node in the mind map to generate an interactive visualization for that specific concept.</p>
-          </motion.div>
-          {/* Step 4 */}
-          <motion.div className="step" variants={itemVariants}>
-             <span className="step-icon">💬</span>
-            <h3>4. Chat with Tanya</h3>
-            <p>Ask questions, get explanations, or even upload related images to discuss with your AI Tutor.</p>
-          </motion.div>
-        </motion.div>
-      </motion.section>
+        <MotionDiv variants={itemVariants} className="mb-12 grid grid-cols-1 gap-4 text-left sm:grid-cols-2">
+          {steps.map((step, i) => {
+            const Icon = step.icon;
+            return (
+              <MotionDiv key={step.title} variants={itemVariants} className="rounded-xl border border-ink-200 bg-white p-5 shadow-sm">
+                <div className="mb-2 flex items-center gap-2">
+                  <Icon size={18} className="text-[var(--accent)]" />
+                  <span className="text-xs font-medium text-ink-400">Step {i + 1}</span>
+                </div>
+                <h3 className="mb-1 font-semibold text-ink-800">{step.title}</h3>
+                <p className="text-sm text-ink-500">{step.body}</p>
+              </MotionDiv>
+            );
+          })}
+        </MotionDiv>
 
-      {/* --- Footer / Call to Action --- */}
-      <motion.footer className="landing-footer" variants={itemVariants}>
-        <h2>Ready to Start?</h2>
-        <Link to="/app" className="cta-button">
-          Begin Your Adventure!
-        </Link>
-      </motion.footer>
-    </motion.div>
+        <MotionDiv variants={itemVariants}>
+          <Link
+            to="/app"
+            className="inline-flex items-center gap-2 rounded-lg bg-[var(--accent)] px-6 py-3 text-sm font-medium text-white shadow-sm transition hover:opacity-90"
+          >
+            <Sparkles size={16} /> Start exploring
+          </Link>
+        </MotionDiv>
+      </div>
+    </MotionDiv>
   );
 }
 

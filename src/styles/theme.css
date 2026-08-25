@@ -1,0 +1,79 @@
+@import "tailwindcss";
+
+@theme {
+  --font-sans: "Inter", system-ui, -apple-system, "Segoe UI", sans-serif;
+
+  --radius-sm: 6px;
+  --radius-md: 10px;
+  --radius-lg: 16px;
+  --radius-xl: 24px;
+
+  --color-ink-950: #14151a;
+  --color-ink-800: #22242c;
+  --color-ink-700: #3a3d47;
+  --color-ink-600: #4b4f5a;
+  --color-ink-500: #5c606c;
+  --color-ink-400: #8a8f9c;
+  --color-ink-300: #c3c7d1;
+  --color-ink-200: #d7dae0;
+  --color-ink-100: #eceef2;
+  --color-ink-50: #f7f8fa;
+
+  --color-indigo: #3b5bdb;
+  --color-teal: #0ea5a5;
+  --color-amber: #d97706;
+  --color-rose: #e11d48;
+
+  --color-surface: #ffffff;
+  --color-canvas: var(--color-ink-50);
+}
+
+/*
+  Focused/Playful is a light accent + tone shift, not two different visual
+  languages: one type scale, one font family, one restrained palette.
+  --accent switches per [data-theme] on <html>.
+*/
+:root {
+  --accent: var(--color-indigo);
+  --accent-soft: color-mix(in srgb, var(--accent) 12%, white);
+}
+:root[data-theme="playful"] {
+  --accent: var(--color-amber);
+  --accent-soft: color-mix(in srgb, var(--accent) 14%, white);
+}
+
+.widget-color-indigo { color: var(--color-indigo); }
+.widget-color-teal { color: var(--color-teal); }
+.widget-color-amber { color: var(--color-amber); }
+.widget-color-rose { color: var(--color-rose); }
+.widget-bg-indigo { background-color: var(--color-indigo); }
+.widget-bg-teal { background-color: var(--color-teal); }
+.widget-bg-amber { background-color: var(--color-amber); }
+.widget-bg-rose { background-color: var(--color-rose); }
+.widget-border-indigo { border-color: var(--color-indigo); }
+.widget-border-teal { border-color: var(--color-teal); }
+.widget-border-amber { border-color: var(--color-amber); }
+.widget-border-rose { border-color: var(--color-rose); }
+
+/* Give Mafs (math graphs) a light theme matching the rest of the UI instead of its
+   black-canvas default — see node_modules/mafs/core.css for the variable names. */
+.MafsView {
+  /* !important: mafs/core.css is lazy-loaded per-widget and its stylesheet chunk can be
+     injected into <head> AFTER this one, which would otherwise win the cascade on load order alone. */
+  --mafs-bg: var(--color-ink-50) !important;
+  --mafs-fg: var(--color-ink-700) !important;
+  --mafs-line-color: var(--color-ink-300) !important;
+  border-radius: var(--radius-md);
+}
+
+/* Minimal markdown styling for chat messages (marked.js output). */
+.prose-chat p { margin: 0 0 0.5em; }
+.prose-chat p:last-child { margin-bottom: 0; }
+.prose-chat strong { font-weight: 600; }
+.prose-chat ul, .prose-chat ol { margin: 0.4em 0; padding-left: 1.4em; }
+.prose-chat li { margin-bottom: 0.2em; }
+.prose-chat code { background: rgba(0, 0, 0, 0.06); padding: 0.15em 0.35em; border-radius: 4px; font-size: 0.9em; }
+.prose-chat pre { background: rgba(0, 0, 0, 0.06); border-radius: 6px; padding: 0.6em 0.8em; overflow-x: auto; margin: 0.5em 0; }
+.prose-chat pre code { background: none; padding: 0; }
+.prose-chat a { color: var(--accent); text-decoration: underline; }
+.prose-chat .katex-display { margin: 0.5em 0; overflow-x: auto; }

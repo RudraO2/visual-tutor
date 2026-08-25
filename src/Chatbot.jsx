@@ -1,295 +1,259 @@
-// src/Chatbot.jsx (Corrected Code with Robust Manual KaTeX Rendering)
-import React, { useState, useEffect, useCallback, useRef } from 'react';
-import { marked } from 'marked'; // Import marked library
-import DOMPurify from 'dompurify'; // Sanitizes LLM-generated HTML before it is ever injected into the DOM
+import React, { useEffect, useCallback, useRef, useState } from 'react';
+import { marked } from 'marked';
 import katex from 'katex';
 import 'katex/dist/katex.min.css';
-import { callGroq } from './apiClient';
+import { Paperclip, Send, X } from 'lucide-react';
+import { buildInitialTutorMessage } from './lib/prompts/chat';
 
-// --- Constants ---
-// Vision-capable (image uploads go through this) and current on Groq as of Aug 2026 —
-// llama-4-scout/-maverick were both deprecated earlier in 2026.
-const CHAT_MODEL = 'qwen/qwen3.6-27b';
-
-// KaTeX render options (used by renderToString)
 const katexDisplayOptions = { throwOnError: false, displayMode: true };
 const katexInlineOptions = { throwOnError: false, displayMode: false };
 
-// Every bot message is rendered from LLM output (marked() does not sanitize raw HTML
-// embedded in markdown), so it must pass through DOMPurify before it ever reaches
-// dangerouslySetInnerHTML. DOMPurify's default schema already allows the SVG/MathML
-// elements and style attributes KaTeX's renderToString() output relies on.
-const sanitizeHtml = (html) => (typeof window !== 'undefined' ? DOMPurify.sanitize(html) : html);
-
-// Helper function to manually render KaTeX within an HTML string
-const renderKatexInHtml = (htmlString) => {
-    if (!htmlString) return htmlString;
-
-    try {
-        // Render display math ($$ ... $$) - Use 's' flag for multiline matching
-        const renderedDisplay = htmlString.replace(/\$\$(.+?)\$\$/gs, (match, mathContent) => {
-             try {
-                 return katex.renderToString(mathContent.trim(), katexDisplayOptions);
-             } catch (e) {
-                 console.error("KaTeX display render error:", e);
-                 return `<span style="color: red;" title="${e.message || 'Unknown error'}">[Display Math Error]</span>`;
-             }
-        });
-
-        // Render inline math ($ ... $) on the result of the display math rendering
-        const renderedInline = renderedDisplay.replace(/\$(.+?)\$/g, (match, mathContent) => {
-             try {
-                 const contentTrimmed = mathContent.trim();
-                 // Basic check to avoid rendering things like $5 or $100
-                 if (!contentTrimmed || /^\d+(\.\d+)?$/.test(contentTrimmed)) {
-                     return match; // Return original if it looks like just a price/number
-                 }
-                 return katex.renderToString(contentTrimmed, katexInlineOptions);
-             } catch (e) {
-                 console.error("KaTeX inline render error:", e);
-                 return `<span style="color: red;" title="${e.message || 'Unknown error'}">[Inline Math Error]</span>`;
-             }
-        });
-
-        return renderedInline;
-
-    } catch (error) {
-        console.error("Error during KaTeX replacement:", error);
-        return htmlString; // Return original string on major failure
-    }
-};
-
-
-function Chatbot({
-    isChatActive,    // Boolean to enable/disable chat
-    systemPrompt,    // The dynamic system prompt string
-    displayTopic,    // For context
-    isPlayful,       // For potential tone adjustments (used in prompt)
-    isDisabled       // If the card itself is disabled (e.g., API key missing)
-}) {
-    // --- State ---
-    const [messages, setMessages] = useState([]);
-    const [chatHistory, setChatHistory] = useState([]);
-    const [inputText, setInputText] = useState('');
-    const [uploadedImageBase64, setUploadedImageBase64] = useState(null);
-    const [imagePreview, setImagePreview] = useState(null);
-    const [isBotTyping, setIsBotTyping] = useState(false);
-    const chatAreaRef = useRef(null);
-    const fileInputRef = useRef(null);
-
-    // --- Effects ---
-
-    // Effect to initialize or reset the chat
-    useEffect(() => {
-        if (isChatActive && systemPrompt && !isDisabled) {
-            console.log("Chatbot Initializing/Resetting."); // Simplified log
-            const workCheckHint = isPlayful
-                ? "Stuck on a problem? Snap a photo of your attempt and I'll help you spot where it went sideways! 📸"
-                : "You can also upload a photo of your own worked solution and I'll help you find where your reasoning holds up or breaks down.";
-            const initialText = `Hello! I'm Tanya, your AI tutor for **${displayTopic || 'this topic'}**. Ask me anything to get started. ${workCheckHint}`;
-            let renderedHtml = '';
-             try {
-                renderedHtml = marked.parse(initialText);
-                renderedHtml = renderKatexInHtml(renderedHtml);
-             } catch (e) {
-                console.error("Error processing initial message:", e);
-                renderedHtml = "<p>Hello!</p>"; // Simple fallback
-             }
-
-
-            const initialBotMessage = {
-                id: Date.now(),
-                sender: 'bot',
-                text: initialText,
-                htmlContent: sanitizeHtml(renderedHtml)
-            };
-            setMessages([initialBotMessage]);
-            setChatHistory([{ role: 'system', content: systemPrompt }]);
-            setInputText('');
-            setUploadedImageBase64(null);
-            setImagePreview(null);
-            setIsBotTyping(false);
-        } else {
-            // Clear state if chat becomes inactive or disabled
-            setMessages([]);
-            setChatHistory([]);
-            setInputText('');
-            setUploadedImageBase64(null);
-            setImagePreview(null);
-            setIsBotTyping(false);
-        }
-    }, [isChatActive, systemPrompt, displayTopic, isDisabled, isPlayful]);
-
-
-    // --- Scroll Effect ---
-    useEffect(() => {
-        if (chatAreaRef.current) {
-            // Scroll to bottom after messages render
-            chatAreaRef.current.scrollTop = chatAreaRef.current.scrollHeight;
-        }
-    }, [messages]);
-    // --- END Scroll Effect ---
-
-
-    // --- addMessage Helper (with robust KaTeX check) ---
-    const addMessage = (sender, text, isError = false) => {
-        let finalHtmlContent = null;
-        // Only process bot messages that are not errors
-        if (sender === 'bot' && !isError) {
-            try {
-                const parsedHtml = marked.parse(text);         // 1. Parse Markdown
-                finalHtmlContent = renderKatexInHtml(parsedHtml); // 2. Render KaTeX within the parsed HTML
-            } catch (e) {
-                console.error("Error processing bot message content (Markdown or KaTeX):", e);
-                finalHtmlContent = `<p style="color: red;">Error displaying message content.</p>`; // Fallback HTML
-            }
-        }
-        // For user messages or errors, htmlContent remains null
-
-        const newMessage = {
-            id: Date.now() + Math.random(),
-            sender,
-            text, // Store original text
-            isError,
-            htmlContent: finalHtmlContent ? sanitizeHtml(finalHtmlContent) : finalHtmlContent
-        };
-        setMessages(prevMessages => [...prevMessages, newMessage]);
-    };
-    // --- END addMessage ---
-
-
-    // Helper Functions (handleImageUpload, removeImage)
-    const MAX_IMAGE_BYTES = 5 * 1024 * 1024; // 5MB — a full-res phone photo can be 10-30MB, which the API would reject anyway
-    const handleImageUpload = (event) => {
-        const file = event.target.files[0];
-        if (file && file.type.startsWith('image/')) {
-            if (file.size > MAX_IMAGE_BYTES) {
-                addMessage('bot', `That image is too large (${(file.size / (1024 * 1024)).toFixed(1)}MB). Please upload a photo under 5MB.`, true);
-                if (event.target) event.target.value = null;
-                return;
-            }
-            const reader = new FileReader();
-            reader.onloadend = () => { setUploadedImageBase64(reader.result); setImagePreview(reader.result); }
-            reader.onerror = () => { addMessage('bot', 'Error reading image file.', true); removeImage(); }
-            reader.readAsDataURL(file);
-        } else if (file) { addMessage('bot', 'Please select a valid image file.', true); }
-        if(event.target) event.target.value = null;
-    };
-    const removeImage = () => {
-        setUploadedImageBase64(null); setImagePreview(null);
-        if (fileInputRef.current) { fileInputRef.current.value = null; }
-    };
-
-    // API Call Logic (fetchBotResponse - No change)
-    const fetchBotResponse = useCallback(async (currentChatHistory) => {
-        if (!currentChatHistory || currentChatHistory.length === 0 || (currentChatHistory.length === 1 && currentChatHistory[0].role === 'system')) {
-             addMessage('bot', "Error: Chat history is incomplete for API call.", true); return;
-        }
-        setIsBotTyping(true);
-        try {
-            const response = await callGroq({
-                model: CHAT_MODEL, messages: currentChatHistory, max_tokens: 1500,
-            });
-            const botReply = response.content;
-            const botRole = response.role || 'assistant';
-            if (botReply) {
-                addMessage('bot', botReply); // Pass raw text to addMessage
-                setChatHistory(prev => [...prev, { role: botRole, content: botReply }]);
-            } else { throw new Error("Received an empty response from the AI."); }
-        } catch (error) {
-            console.error("Error fetching bot response:", error);
-            addMessage('bot', `Sorry, I encountered an error: ${error.message || 'Unknown error'}`, true);
-        } finally {
-            setIsBotTyping(false);
-        }
-    }, []);
-
-    // Event Handler (handleSendMessage - No change)
-    const handleSendMessage = (e) => {
-        if (e) e.preventDefault();
-        const textToSend = inputText.trim();
-        const imageToSend = uploadedImageBase64;
-        if (!isChatActive || isDisabled || isBotTyping || (!textToSend && !imageToSend)) { return; }
-
-        const userMessageForUI = textToSend || "(Image uploaded)";
-        const newUserUIMessage = {
-             id: Date.now() + Math.random(), sender: 'user', text: userMessageForUI, isError: false, htmlContent: null
-        };
-        setMessages(prevMessages => [...prevMessages, newUserUIMessage]);
-
-        const userMessageContentForApi = [];
-        if (textToSend) { userMessageContentForApi.push({ type: "text", text: textToSend }); }
-        if (imageToSend) { userMessageContentForApi.push({ type: "image_url", image_url: { url: imageToSend } }); }
-        const apiContent = userMessageContentForApi.length === 1 && userMessageContentForApi[0].type === 'text' ? userMessageContentForApi[0].text : userMessageContentForApi;
-        const newUserHistoryEntry = { role: "user", content: apiContent };
-
-        const updatedHistory = [...chatHistory, newUserHistoryEntry];
-        setChatHistory(updatedHistory);
-        setInputText('');
-        removeImage();
-        fetchBotResponse(updatedHistory);
-    };
-
-
-    // Render Logic (No change)
-    const disableInput = isDisabled || !isChatActive || isBotTyping;
-    const placeholderText = isDisabled ? "Chat disabled (API Key Missing)" : (!isChatActive ? "Generate a map to activate chat..." : (isBotTyping ? "Tanya is thinking..." : "Ask Tanya anything..."));
-
-
-    // --- Return Statement (JSX - No change) ---
-    return (
-        <div className="chatbot-ui">
-            <div className="chat-area" ref={chatAreaRef}>
-                {messages.map(message => (
-                    <div
-                        key={message.id}
-                        className={`message ${message.sender === 'bot' ? 'bot-message' : 'user-message'} ${message.isError ? 'error-message small' : ''}`}
-                    >
-                        {/* Render htmlContent if available (now contains Markdown+KaTeX), otherwise plain text */}
-                        {message.htmlContent ? (
-                            <div className="message-content" dangerouslySetInnerHTML={{ __html: message.htmlContent }} />
-                        ) : (
-                            <div className="message-content">{message.text}</div> // Fallback for user messages or errors
-                        )}
-                    </div>
-                ))}
-                {isBotTyping && (
-                     <div className="message bot-message">
-                        <div className="message-content typing-indicator"><span></span><span></span><span></span></div>
-                    </div>
-                )}
-                {!isChatActive && !isDisabled && (
-                    <div style={{ textAlign: 'center', color: 'var(--playful-text, var(--focused-text))', opacity: 0.7, marginTop: '2rem', padding: '0 1rem' }}>
-                        Enter a topic and click 'Generate Map' to start chatting with Tanya!
-                    </div>
-                )}
-            </div>
-
-            {(isChatActive && !isDisabled) && (
-                 <form className="chat-input-area" onSubmit={handleSendMessage}>
-                     <input type="file" ref={fileInputRef} style={{ display: 'none' }} accept="image/*" onChange={handleImageUpload} disabled={disableInput} />
-                    {imagePreview && (
-                         <div id="image-preview-container" style={{ display: 'block' }}>
-                            <img id="image-preview" src={imagePreview} alt="Preview" />
-                            <button id="remove-image-button" type="button" onClick={removeImage} disabled={disableInput}>X</button>
-                        </div>
-                    )}
-                    <button type="button" className="chatbot-upload-button" title="Upload a photo of your work for feedback" onClick={() => fileInputRef.current?.click()} disabled={disableInput}>📎</button>
-                    <textarea
-                        placeholder={placeholderText}
-                        className="chat-input"
-                        value={inputText}
-                        onChange={(e) => setInputText(e.target.value)}
-                        onKeyDown={(e) => { if (e.key === 'Enter' && !e.shiftKey) { e.preventDefault(); handleSendMessage(e); } }}
-                        rows="1"
-                        disabled={disableInput}
-                        style={{ flexGrow: 1 }}
-                    />
-                    <button type="submit" className="chatbot-send-button" title="Send Message" disabled={disableInput || (!inputText.trim() && !uploadedImageBase64)}>➤</button>
-                 </form>
-            )}
-        </div>
-    );
+function renderKatexInHtml(htmlString) {
+  if (!htmlString) return htmlString;
+  try {
+    const withDisplay = htmlString.replace(/\$\$(.+?)\$\$/gs, (match, mathContent) => {
+      try {
+        return katex.renderToString(mathContent.trim(), katexDisplayOptions);
+      } catch {
+        return match;
+      }
+    });
+    return withDisplay.replace(/\$(.+?)\$/g, (match, mathContent) => {
+      const trimmed = mathContent.trim();
+      if (!trimmed || /^\d+(\.\d+)?$/.test(trimmed)) return match;
+      try {
+        return katex.renderToString(trimmed, katexInlineOptions);
+      } catch {
+        return match;
+      }
+    });
+  } catch {
+    return htmlString;
+  }
 }
 
-export default Chatbot;
+function renderMarkdown(text) {
+  try {
+    return renderKatexInHtml(marked.parse(text));
+  } catch {
+    return `<p>${text}</p>`;
+  }
+}
+
+export default function Chatbot({ isChatActive, topic, level, isPlayful, displayTopic, isDisabled, seedContext }) {
+  const [messages, setMessages] = useState([]);
+  const [apiMessages, setApiMessages] = useState([]); // role/content pairs sent to /api/tutor
+  const [inputText, setInputText] = useState('');
+  const [uploadedImageBase64, setUploadedImageBase64] = useState(null);
+  const [imagePreview, setImagePreview] = useState(null);
+  const [isBotTyping, setIsBotTyping] = useState(false);
+  const [activeContext, setActiveContext] = useState(null);
+  const chatAreaRef = useRef(null);
+  const fileInputRef = useRef(null);
+  const inputRef = useRef(null);
+
+  useEffect(() => {
+    if (isChatActive && !isDisabled) {
+      const initialText = buildInitialTutorMessage({ topic: displayTopic });
+      setMessages([{ id: Date.now(), sender: 'bot', text: initialText, htmlContent: renderMarkdown(initialText) }]);
+      setApiMessages([]);
+      setInputText('');
+      setUploadedImageBase64(null);
+      setImagePreview(null);
+      setIsBotTyping(false);
+      setActiveContext(null);
+    } else {
+      setMessages([]);
+      setApiMessages([]);
+    }
+  }, [isChatActive, isDisabled, displayTopic]);
+
+  useEffect(() => {
+    if (!seedContext) return;
+    setActiveContext(seedContext);
+    setInputText(`Can you help me understand "${seedContext.title}"?`);
+    inputRef.current?.focus();
+  }, [seedContext]);
+
+  useEffect(() => {
+    if (chatAreaRef.current) chatAreaRef.current.scrollTop = chatAreaRef.current.scrollHeight;
+  }, [messages]);
+
+  const handleImageUpload = (event) => {
+    const file = event.target.files[0];
+    if (file && file.type.startsWith('image/')) {
+      const reader = new FileReader();
+      reader.onloadend = () => {
+        setUploadedImageBase64(reader.result);
+        setImagePreview(reader.result);
+      };
+      reader.readAsDataURL(file);
+    }
+    if (event.target) event.target.value = null;
+  };
+  const removeImage = () => {
+    setUploadedImageBase64(null);
+    setImagePreview(null);
+    if (fileInputRef.current) fileInputRef.current.value = null;
+  };
+
+  const streamBotResponse = useCallback(
+    async (nextApiMessages) => {
+      setIsBotTyping(true);
+      const botMessageId = Date.now() + Math.random();
+      setMessages((prev) => [...prev, { id: botMessageId, sender: 'bot', text: '', htmlContent: null, isStreaming: true }]);
+
+      try {
+        const res = await fetch('/api/tutor', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ topic, level, isPlayful, messages: nextApiMessages, context: activeContext }),
+        });
+
+        if (!res.ok || !res.body) {
+          const body = await res.json().catch(() => ({}));
+          throw new Error(body.error?.message || 'Failed to reach the tutor.');
+        }
+
+        const reader = res.body.getReader();
+        const decoder = new TextDecoder();
+        let fullText = '';
+        while (true) {
+          const { done, value } = await reader.read();
+          if (done) break;
+          fullText += decoder.decode(value, { stream: true });
+          setMessages((prev) =>
+            prev.map((m) => (m.id === botMessageId ? { ...m, text: fullText } : m)),
+          );
+        }
+
+        setMessages((prev) =>
+          prev.map((m) => (m.id === botMessageId ? { ...m, text: fullText, htmlContent: renderMarkdown(fullText), isStreaming: false } : m)),
+        );
+        setApiMessages([...nextApiMessages, { role: 'assistant', content: fullText }]);
+      } catch (err) {
+        setMessages((prev) =>
+          prev.map((m) =>
+            m.id === botMessageId
+              ? { ...m, text: `Sorry, I hit an error: ${err.message}`, htmlContent: null, isStreaming: false, isError: true }
+              : m,
+          ),
+        );
+      } finally {
+        setIsBotTyping(false);
+      }
+    },
+    [topic, level, isPlayful, activeContext],
+  );
+
+  const handleSendMessage = (e) => {
+    if (e) e.preventDefault();
+    const textToSend = inputText.trim();
+    const imageToSend = uploadedImageBase64;
+    if (!isChatActive || isDisabled || isBotTyping || (!textToSend && !imageToSend)) return;
+
+    setMessages((prev) => [
+      ...prev,
+      { id: Date.now() + Math.random(), sender: 'user', text: textToSend || '(Image uploaded)', htmlContent: null },
+    ]);
+
+    const contentParts = [];
+    if (textToSend) contentParts.push({ type: 'text', text: textToSend });
+    if (imageToSend) contentParts.push({ type: 'image_url', image_url: { url: imageToSend } });
+    const content = contentParts.length === 1 && contentParts[0].type === 'text' ? contentParts[0].text : contentParts;
+
+    const nextApiMessages = [...apiMessages, { role: 'user', content }];
+    setApiMessages(nextApiMessages);
+    setInputText('');
+    removeImage();
+    streamBotResponse(nextApiMessages);
+  };
+
+  const disableInput = isDisabled || !isChatActive || isBotTyping;
+  const placeholderText = isDisabled
+    ? 'Chat unavailable'
+    : !isChatActive
+      ? 'Generate a map to activate chat…'
+      : isBotTyping
+        ? 'Tanya is thinking…'
+        : 'Ask Tanya anything…';
+
+  return (
+    <div className="flex h-full flex-col overflow-hidden rounded-lg bg-white">
+      <div ref={chatAreaRef} className="flex flex-1 flex-col gap-2.5 overflow-y-auto p-4">
+        {messages.map((message) => (
+          <div
+            key={message.id}
+            className={`max-w-[85%] rounded-2xl px-3.5 py-2 text-sm leading-relaxed shadow-sm ${
+              message.sender === 'bot'
+                ? `self-start rounded-bl-sm ${message.isError ? 'bg-rose-50 text-rose-700' : 'bg-ink-50 text-ink-800'}`
+                : 'self-end rounded-br-sm bg-[var(--accent)] text-white'
+            }`}
+          >
+            {message.htmlContent ? (
+              <div className="prose-chat" dangerouslySetInnerHTML={{ __html: message.htmlContent }} />
+            ) : (
+              <div className="whitespace-pre-wrap">{message.text}</div>
+            )}
+          </div>
+        ))}
+        {isBotTyping && messages.every((m) => !m.isStreaming) && (
+          <div className="self-start rounded-2xl rounded-bl-sm bg-ink-50 px-3.5 py-2.5 text-sm text-ink-400">Tanya is thinking…</div>
+        )}
+        {!isChatActive && !isDisabled && (
+          <div className="mt-8 text-center text-sm text-ink-400">Enter a topic and generate a map to start chatting with Tanya.</div>
+        )}
+      </div>
+
+      {isChatActive && !isDisabled && (
+        <form onSubmit={handleSendMessage} className="flex items-end gap-2 border-t border-ink-100 bg-ink-50 p-3">
+          <input type="file" ref={fileInputRef} className="hidden" accept="image/*" onChange={handleImageUpload} disabled={disableInput} />
+          {imagePreview && (
+            <div className="relative mr-1">
+              <img src={imagePreview} alt="Upload preview" className="h-11 w-11 rounded-md border border-ink-200 object-cover" />
+              <button
+                type="button"
+                onClick={removeImage}
+                className="absolute -right-1.5 -top-1.5 flex h-4 w-4 items-center justify-center rounded-full bg-rose-500 text-white"
+              >
+                <X size={10} />
+              </button>
+            </div>
+          )}
+          <button
+            type="button"
+            onClick={() => fileInputRef.current?.click()}
+            disabled={disableInput}
+            className="flex h-10 w-10 shrink-0 items-center justify-center rounded-full bg-ink-200 text-ink-600 hover:bg-ink-300 disabled:opacity-50"
+            aria-label="Upload image"
+          >
+            <Paperclip size={17} />
+          </button>
+          <textarea
+            ref={inputRef}
+            placeholder={placeholderText}
+            value={inputText}
+            onChange={(e) => setInputText(e.target.value)}
+            onKeyDown={(e) => {
+              if (e.key === 'Enter' && !e.shiftKey) {
+                e.preventDefault();
+                handleSendMessage(e);
+              }
+            }}
+            rows={1}
+            disabled={disableInput}
+            className="max-h-24 flex-1 resize-none rounded-2xl border border-ink-200 bg-white px-3.5 py-2.5 text-sm focus:border-[var(--accent)] focus:outline-none disabled:bg-ink-100"
+          />
+          <button
+            type="submit"
+            disabled={disableInput || (!inputText.trim() && !uploadedImageBase64)}
+            className="flex h-10 w-10 shrink-0 items-center justify-center rounded-full bg-[var(--accent)] text-white hover:opacity-90 disabled:opacity-50"
+            aria-label="Send message"
+          >
+            <Send size={17} />
+          </button>
+        </form>
+      )}
+    </div>
+  );
+}

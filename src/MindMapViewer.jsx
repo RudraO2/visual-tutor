@@ -1,88 +1,112 @@
 import React, { useCallback, useEffect, useMemo } from 'react';
 import ReactFlow, {
   addEdge,
+  Handle,
+  Position,
   useNodesState,
   useEdgesState,
   Background,
   Controls,
   ReactFlowProvider,
 } from 'reactflow';
-import { layoutMindMap } from './graphLayout';
+import { CheckCircle2, Circle } from 'lucide-react';
 
 import 'reactflow/dist/style.css';
 
-// Wrap the main component export in ReactFlowProvider
-function MindMapViewerInternal({ nodes: propNodes, edges: propEdges, isLoading, onNodeClick }) { // Receive onNodeClick prop
-  // The LLM no longer supplies positions (see prompts.js) — dagre computes a
-  // real hierarchical layout from the edge structure so spatial arrangement
-  // actually reflects concept hierarchy instead of overlapping guesses.
-  const laidOutNodes = useMemo(() => layoutMindMap(propNodes, propEdges), [propNodes, propEdges]);
+const MASTERY_STYLES = {
+  'not-started': { border: 'border-ink-300', icon: null },
+  explored: { border: 'border-[var(--accent)]', icon: <Circle size={13} className="text-[var(--accent)]" fill="var(--accent-soft)" /> },
+  checked: { border: 'border-teal-500', icon: <CheckCircle2 size={13} className="text-teal-500" /> },
+};
 
-  const [nodes, setNodes, onNodesChange] = useNodesState(laidOutNodes);
+function ConceptNode({ data }) {
+  const state = data.masteryState || 'not-started';
+  const style = MASTERY_STYLES[state];
+  return (
+    <div
+      className={`rounded-lg border-2 bg-white px-3 py-2 text-sm font-medium text-ink-800 shadow-sm transition hover:shadow-md ${style.border}`}
+    >
+      <Handle type="target" position={Position.Top} className="!bg-ink-300" />
+      <div className="flex items-center gap-1.5">
+        {style.icon}
+        <span>{data.label}</span>
+      </div>
+      <Handle type="source" position={Position.Bottom} className="!bg-ink-300" />
+    </div>
+  );
+}
+
+const nodeTypes = { conceptNode: ConceptNode };
+
+function MindMapViewerInternal({ nodes: propNodes, edges: propEdges, isLoading, onNodeClick, masteryByNodeId = {} }) {
+  const decoratedNodes = useMemo(
+    () =>
+      propNodes.map((n) => ({
+        ...n,
+        type: 'conceptNode',
+        data: { ...n.data, masteryState: masteryByNodeId[n.id]?.state },
+      })),
+    [propNodes, masteryByNodeId],
+  );
+
+  const [nodes, setNodes, onNodesChange] = useNodesState(decoratedNodes);
   const [edges, setEdges, onEdgesChange] = useEdgesState(propEdges);
   const nodesExist = nodes && nodes.length > 0;
 
   useEffect(() => {
-    setNodes(laidOutNodes);
+    setNodes(decoratedNodes);
     setEdges(propEdges);
-  }, [laidOutNodes, propEdges, setNodes, setEdges]);
+  }, [decoratedNodes, propEdges, setNodes, setEdges]);
 
   const onConnect = useCallback(
-    (params) => setEdges((eds) => addEdge({ ...params, animated: true, style: { stroke: 'var(--color-teal-accent)' } }, eds)),
+    (params) => setEdges((eds) => addEdge({ ...params, animated: true, style: { stroke: 'var(--accent)' } }, eds)),
     [setEdges],
   );
 
-  // Handler for node click events within React Flow
-  const handleNodeClick = useCallback((event, node) => {
-    // Call the handler passed down from App.jsx, providing the node's label, summary, and id
-    if (onNodeClick && node?.data?.label) {
-      onNodeClick(node.data.label, node.data.summary, node.id);
-    }
-  }, [onNodeClick]);
+  const handleNodeClick = useCallback(
+    (event, node) => {
+      if (onNodeClick && node?.data?.label) onNodeClick(node.id, node.data.label);
+    },
+    [onNodeClick],
+  );
 
   return (
-    <div style={{
-        height: '400px',
-        width: '100%',
-        borderRadius: '12px',
-        overflow: 'hidden',
-        position: 'relative',
-        background: 'rgba(var(--color-dark-brown-rgb, 78, 52, 46), 0.05)'
-    }}>
+    <div className="relative h-full min-h-[360px] w-full overflow-hidden rounded-lg bg-ink-50">
       {isLoading && (
-          <div style={{ position: 'absolute', top: 0, left: 0, right: 0, bottom: 0, background: 'rgba(0,0,0,0.5)', color: 'white', display: 'flex', alignItems: 'center', justifyContent: 'center', zIndex: 10 }}>
-            Loading Mind Map...
-          </div>
+        <div className="absolute inset-0 z-10 flex items-center justify-center bg-black/40 text-white">
+          Loading mind map…
+        </div>
       )}
-       { nodesExist && (
-            <ReactFlow
-                nodes={nodes}
-                edges={edges}
-                onNodesChange={onNodesChange}
-                onEdgesChange={onEdgesChange}
-                onConnect={onConnect}
-                onNodeClick={handleNodeClick} // Add the node click handler here
-                fitView
-                attributionPosition="bottom-left"
-                style={{ opacity: isLoading ? 0.5 : 1 }}
-            >
-                <Background color="rgba(var(--color-dark-brown-rgb, 78, 52, 46), 0.1)" gap={16} />
-                <Controls />
-            </ReactFlow>
-       )}
-       { !isLoading && !nodesExist && (
-            <div style={{ position: 'absolute', top: 0, left: 0, right: 0, bottom: 0, color: 'var(--playful-text, var(--focused-text))', display: 'flex', alignItems: 'center', justifyContent: 'center', textAlign: 'center' }}>
-                Enter a topic and click Generate Magic! <br/> to see the mind map.
-            </div>
-       ) }
+      {nodesExist && (
+        <ReactFlow
+          nodes={nodes}
+          edges={edges}
+          nodeTypes={nodeTypes}
+          onNodesChange={onNodesChange}
+          onEdgesChange={onEdgesChange}
+          onConnect={onConnect}
+          onNodeClick={handleNodeClick}
+          fitView
+          attributionPosition="bottom-left"
+          style={{ opacity: isLoading ? 0.5 : 1 }}
+        >
+          <Background color="#d7dae0" gap={16} />
+          <Controls />
+        </ReactFlow>
+      )}
+      {!isLoading && !nodesExist && (
+        <div className="absolute inset-0 flex items-center justify-center px-6 text-center text-sm text-ink-400">
+          Enter a topic and generate a map to see it here.
+        </div>
+      )}
     </div>
   );
 }
 
 const MindMapViewer = (props) => (
-    <ReactFlowProvider>
-        <MindMapViewerInternal {...props} />
-    </ReactFlowProvider>
+  <ReactFlowProvider>
+    <MindMapViewerInternal {...props} />
+  </ReactFlowProvider>
 );
 
 export default MindMapViewer;

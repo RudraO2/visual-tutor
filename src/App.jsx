@@ -1,427 +1,256 @@
-// src/App.jsx (Complete Modified Code)
-
-import React, { useState, useEffect, useCallback, useRef } from 'react'; // Import useRef
+import React, { useCallback, useEffect, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
-import './App.css'; // Make sure this path is correct
-import MindMapViewer from './MindMapViewer'; // Make sure this path is correct
-import ErrorBoundary from './ErrorBoundary';
-import NodeQuiz from './NodeQuiz';
-import ReviewQueue from './ReviewQueue';
-import VisualizationViewer from './VisualizationViewer'; // Make sure this path is correct
-import Chatbot from './Chatbot'; // Make sure this path is correct
-import { callGroq, callGemini } from './apiClient';
-import { MINDMAP_SYSTEM_PROMPT, buildVisualizationPrompt, generateChatbotSystemPrompt, GROQ_MODEL } from './prompts';
-import { validateMindMapData } from './graphLayout';
+import { Brain, MessageSquareText, Sparkles, Bot, History } from 'lucide-react';
+import MindMapViewer from './MindMapViewer';
+import VisualizationRenderer from './features/visualization/VisualizationRenderer';
+import Chatbot from './Chatbot';
+import { useMindMap } from './hooks/useMindMap';
+import { useVisualization } from './hooks/useVisualization';
+import { useMastery } from './hooks/useMastery';
+
+const LEVELS = ['Novice Explorer', 'Curious Apprentice', 'Adept Scholar', 'Wise Master'];
 
 function App() {
-    // --- API Key Status (reported by the server; no keys ever reach the client) ---
-    const [isGroqKeyMissing, setIsGroqKeyMissing] = useState(false);
-    const [isGeminiKeyMissing, setIsGeminiKeyMissing] = useState(false);
+  const [topic, setTopic] = useState('');
+  const [level, setLevel] = useState('Novice Explorer');
+  const [isPlayful, setIsPlayful] = useState(false);
+  const [activeTopic, setActiveTopic] = useState(''); // topic/level actually submitted (drives hooks/mastery)
+  const [activeLevel, setActiveLevel] = useState('');
+  const [selectedNodeId, setSelectedNodeId] = useState('');
+  const [selectedNodeLabel, setSelectedNodeLabel] = useState('');
+  const [chatSeedContext, setChatSeedContext] = useState(null);
 
-    useEffect(() => {
-        let cancelled = false;
-        fetch('/api/status')
-            .then((res) => res.json())
-            .then((data) => {
-                if (cancelled) return;
-                setIsGroqKeyMissing(!data.groqConfigured);
-                setIsGeminiKeyMissing(!data.geminiConfigured);
-            })
-            .catch((err) => console.error('Failed to check API key status:', err));
-        return () => { cancelled = true; };
-    }, []);
-    // --------------------------------------------------------------------------
-    // --- State variables ---
-    const [topic, setTopic] = useState('');
-    // activeTopic only changes when a generation actually happens, unlike `topic`
-    // which changes on every keystroke. Components are keyed off this instead of
-    // `topic` so typing in the topic box mid-chat no longer discards the chat.
-    const [activeTopic, setActiveTopic] = useState('');
-    const [level, setLevel] = useState('Novice Explorer');
-    const [isPlayful, setIsPlayful] = useState(false);
-    const [mindMapData, setMindMapData] = useState({ nodes: [], edges: [] });
-    const [isMapLoading, setIsMapLoading] = useState(false);
-    const [mapError, setMapError] = useState(null);
-    const [visualizationHtml, setVisualizationHtml] = useState('');
-    const [isVisLoading, setIsVisLoading] = useState(false); // Controls visualization loading AND mind map clicking
-    const [visError, setVisError] = useState(null);
-    const [selectedNodeLabel, setSelectedNodeLabel] = useState('');
-    const [selectedNodeSummary, setSelectedNodeSummary] = useState('');
-    const [selectedNodeId, setSelectedNodeId] = useState('');
-    const [isChatActive, setIsChatActive] = useState(false);
-    const [chatbotSystemPrompt, setChatbotSystemPrompt] = useState('');
-    // Bumped on every new mind-map generation or node click so an in-flight
-    // request whose response lands after a newer one has started can recognize
-    // it's stale and refuse to overwrite fresher state.
-    const latestVisRequestId = useRef(0);
-    // ---------------------
+  const navigate = useNavigate();
+  const mindMap = useMindMap();
+  const visualization = useVisualization();
+  const mastery = useMastery(activeTopic, activeLevel);
 
-    // --- Navigation Hook ---
-    const navigate = useNavigate();
-    // ----------------------
+  useEffect(() => {
+    const hasVisitedLanding = sessionStorage.getItem('visitedLanding');
+    if (!hasVisitedLanding) navigate('/', { replace: true });
+  }, [navigate]);
 
-    // --- ADDED: Ref for Visualization Container ---
-    const visualizationContainerRef = useRef(null);
-    // --- END ADDED ---
+  useEffect(() => {
+    document.documentElement.dataset.theme = isPlayful ? 'playful' : 'focused';
+  }, [isPlayful]);
 
-    // --- Redirect Logic ---
-    useEffect(() => {
-        const hasVisitedLanding = sessionStorage.getItem('visitedLanding');
-        if (!hasVisitedLanding) {
-            console.log("App mounted without visiting landing page first in this session. Redirecting to /");
-            navigate('/', { replace: true });
-        }
-    }, [navigate]);
-    // --- END: Redirect Logic ---
+  const isChatActive = Boolean(activeTopic);
 
-    // --- Theme Effect ---
-    // Toggles a single class rather than overwriting body.className outright,
-    // so it can't clobber classes anything else (a future feature, an
-    // extension) might add to <body>.
-    useEffect(() => {
-        document.body.classList.toggle('theme-playful', isPlayful);
-        document.body.classList.toggle('theme-focused', !isPlayful);
-        return () => { document.body.classList.remove('theme-playful', 'theme-focused'); };
-    }, [isPlayful]);
-    // --------------------
+  const handleGenerateMindMap = useCallback(
+    async (e) => {
+      if (e) e.preventDefault();
+      if (!topic.trim()) return;
+      setSelectedNodeId('');
+      setSelectedNodeLabel('');
+      setChatSeedContext(null);
+      visualization.reset();
+      setActiveTopic(topic.trim());
+      setActiveLevel(level);
+      await mindMap.generate({ topic: topic.trim(), level, isPlayful });
+    },
+    [topic, level, isPlayful, mindMap, visualization],
+  );
 
-    // --- API Key Warning Effect ---
-    useEffect(() => {
-        if (isGroqKeyMissing && !mapError) {
-           setMapError("Groq API Key missing. Mind map generation disabled.");
-        }
-    }, [isGroqKeyMissing, mapError]);
-    // ------------------------------
+  const handleNodeClick = useCallback(
+    async (nodeId, nodeLabel) => {
+      if (visualization.isLoading) return;
+      setSelectedNodeId(nodeId);
+      setSelectedNodeLabel(nodeLabel);
+      document.getElementById('visualization-panel')?.scrollIntoView({ behavior: 'smooth', block: 'start' });
+      const result = await visualization.generate({ topic: activeTopic, nodeLabel, level: activeLevel, isPlayful });
+      if (result) mastery.recordExplored(nodeId, result.widgetType);
+    },
+    [visualization, activeTopic, activeLevel, isPlayful, mastery],
+  );
 
-    // --- Card Definitions ---
-     const gridCardDefinitions = [
-        { id: 'mind-map', icon: '🧠', iconPlayful: '🤪', title: 'Mind Map', titlePlayful: 'Cosmic Map', description: 'Explore connections within [topic]. Click a node!', descriptionPlayful: 'Chart the constellations of [topic]! Click a node!', apiKeyMissing: isGroqKeyMissing, },
-        { id: 'chatbot', icon: '💬', iconPlayful: '🤖', title: 'AI Tutor (Tanya)', titlePlayful: 'Adventure Guide (Tanya)', description: '', descriptionPlayful: '', apiKeyMissing: isGroqKeyMissing, }, // Chatbot also depends on Groq
-        { id: 'visualization', icon: '💡', iconPlayful: '🧪', title: 'Visualization', titlePlayful: 'Idea Lab', apiKeyMissing: isGeminiKeyMissing, },
-    ];
-    // ----------------------
+  const handleExplainDifferently = useCallback(async () => {
+    if (!selectedNodeId) return;
+    const result = await visualization.generate({
+      topic: activeTopic,
+      nodeLabel: selectedNodeLabel,
+      level: activeLevel,
+      isPlayful,
+      explainDifferently: true,
+    });
+    if (result) mastery.recordExplored(selectedNodeId, result.widgetType);
+  }, [visualization, activeTopic, selectedNodeLabel, selectedNodeId, activeLevel, isPlayful, mastery]);
 
-    // --- Callbacks ---
-    const handleGenerateMindMap = useCallback(async (e) => {
-        if (e) e.preventDefault();
+  const handleAskTanya = useCallback(() => {
+    if (!visualization.data) return;
+    setChatSeedContext({
+      widgetType: visualization.data.widgetType,
+      title: visualization.data.title,
+      summary: visualization.data.summary,
+      nodeLabel: selectedNodeLabel,
+      key: Date.now(), // force effect re-trigger even if same node asked twice
+    });
+    document.getElementById('chat-panel')?.scrollIntoView({ behavior: 'smooth', block: 'start' });
+  }, [visualization.data, selectedNodeLabel]);
 
-        if (isGroqKeyMissing) { setMapError("Groq API Key missing."); return; }
-        if (!topic.trim()) { setMapError('Please enter a topic.'); return; }
+  const handleMicroCheckResult = useCallback(
+    (correct) => {
+      if (!selectedNodeId) return;
+      mastery.recordCheck(selectedNodeId, correct);
+    },
+    [mastery, selectedNodeId],
+  );
 
-        console.log('Generating Mind Map for:', topic, 'Level:', level, 'Playful:', isPlayful);
-        latestVisRequestId.current += 1; // invalidate any in-flight visualization request from the previous topic
-        setActiveTopic(topic);
-        setIsMapLoading(true);
-        setMapError(null);
-        setMindMapData({ nodes: [], edges: [] }); // Reset map data
-        setVisualizationHtml(''); // Clear previous visualization
-        setVisError(null); // Clear previous visualization error
-        setSelectedNodeLabel(''); // Clear selected node
-        setSelectedNodeSummary('');
-        setSelectedNodeId('');
-        setIsChatActive(true); // Activate chat for the new topic
-        setChatbotSystemPrompt(generateChatbotSystemPrompt(topic, level, isPlayful)); // Set prompt
+  const handleResume = useCallback(() => {
+    if (!mastery.resumeSuggestion) return;
+    setTopic(mastery.resumeSuggestion.topic);
+    setLevel(mastery.resumeSuggestion.level);
+  }, [mastery.resumeSuggestion]);
 
-        try {
-            const chatCompletion = await callGroq({
-                messages: [
-                    { role: "system", content: MINDMAP_SYSTEM_PROMPT },
-                    { role: "user", content: `Generate a mind map for the topic: ${topic}` }
-                ],
-                model: GROQ_MODEL,
-                temperature: 0.3,
-                response_format: { type: "json_object" } // Request JSON output
-            });
-            const messageContent = chatCompletion.content;
-            if (!messageContent) {
-                throw new Error("No content received from Groq API for mind map.");
-            }
-            // Attempt to clean potential markdown fences (though response_format should prevent this)
-            const cleanedJsonString = messageContent.replace(/^```(?:json)?\s*|\s*```$/g, '').trim();
-            let jsonData;
-            try {
-                jsonData = JSON.parse(cleanedJsonString);
-            } catch (parseError) {
-                console.error("Raw Mindmap Content:", messageContent); // Log raw content on error
-                throw new SyntaxError(`Failed to parse mind map JSON: ${parseError.message}`);
-            }
-            // Validate structure: unique ids, no dangling edges, single reachable root
-            const validatedData = validateMindMapData(jsonData);
-            setMindMapData(validatedData);
-            console.log(`Mind Map generated: ${validatedData.nodes.length} nodes, ${validatedData.edges.length} edges.`);
-        } catch (err) {
-            console.error('Error during Mind Map generation (Groq):', err);
-            setMapError(err.message || 'Failed to generate mind map.');
-            setMindMapData({ nodes: [], edges: [] }); // Ensure reset on error
-        } finally {
-            setIsMapLoading(false);
-        }
-    }, [topic, level, isPlayful, isGroqKeyMissing]); // Removed groq from deps as it's initialized outside
+  const displayTopic = topic.trim() || 'the topic';
+  const showResumeBanner = mastery.resumeSuggestion && !activeTopic;
+  const showVisualizationSection = Boolean(selectedNodeLabel || visualization.isLoading || visualization.data || visualization.error);
 
-    // --- MODIFIED: handleNodeClickGenerateVisualization ---
-    const handleNodeClickGenerateVisualization = useCallback(async (nodeLabel, nodeSummary, nodeId) => {
-        // Prevent triggering if already loading or Gemini key is missing
-        if (isVisLoading || isGeminiKeyMissing) return;
-
-        if (!topic || !nodeLabel) { setVisError("Please generate a map and click a node first."); return; }
-
-        // --- Scroll into view BEFORE starting the load ---
-        // Ensure the ref is attached before scrolling
-        if (visualizationContainerRef.current) {
-             visualizationContainerRef.current.scrollIntoView({
-                 behavior: 'smooth',
-                 block: 'start' // Scrolls so the top edge of the container aligns with the top of the viewport
-             });
-        }
-        // ----------------------------------------------
-
-        // Identifies this specific request so a response that resolves after a
-        // newer request has started (new node click, or a fresh topic generation)
-        // can detect it's stale and refuse to overwrite fresher state.
-        const requestId = latestVisRequestId.current + 1;
-        latestVisRequestId.current = requestId;
-        const isStale = () => latestVisRequestId.current !== requestId;
-
-        const fullConcept = `${topic}: ${nodeLabel}`;
-        console.log('Generating Visualization for:', fullConcept);
-        setIsVisLoading(true); // <<< SET LOADING STATE (disables map clicks)
-        setVisError(null); // Clear previous error
-        setVisualizationHtml(''); // Clear previous visualization
-        setSelectedNodeLabel(nodeLabel);
-        setSelectedNodeSummary(nodeSummary || '');
-        setSelectedNodeId(nodeId || nodeLabel);
-
-        try {
-            const prompt = buildVisualizationPrompt(topic, nodeLabel, nodeSummary, level, isPlayful);
-            const { text, blockReason } = await callGemini(prompt);
-            if (isStale()) return; // a newer request has since taken over; drop this response
-
-            // Check for safety blocks
-            if (blockReason) {
-                throw new Error(`Visualization blocked due to: ${blockReason}`);
-            }
-
-            if (!text) {
-                throw new Error("Empty response received from Gemini for visualization.");
-            }
-             // Clean potential markdown fences just in case
-            const cleanedHtml = text.replace(/^```(?:html)?\s*|\s*```$/g, '').trim();
-            if (isStale()) return;
-            setVisualizationHtml(cleanedHtml);
-        } catch (err) {
-            if (isStale()) return;
-            console.error('Error during Visualization generation (Gemini):', err);
-            setVisError(err.message || 'Failed to generate visualization.');
-            setVisualizationHtml(''); // Clear on error
-        } finally {
-            if (!isStale()) setIsVisLoading(false); // <<< CLEAR LOADING STATE (re-enables map clicks)
-        }
-    }, [topic, level, isPlayful, isGeminiKeyMissing, isVisLoading, visualizationContainerRef]);
-    // ---------------
-
-    // --- Render Logic Variables ---
-    const displayTopic = topic.trim() || 'the Topic';
-    // isAnythingLoading is still useful for general dimming/disabling elsewhere if needed
-    const isAnythingLoading = isMapLoading || isVisLoading;
-    // Disable main topic input/level/button if map is loading OR Groq key missing
-    const disableMainControls = isMapLoading || isGroqKeyMissing;
-    // Show the whole visualization section if a node was clicked, or it's loading, or content/error exists
-    const showVisualizationSection = !!(selectedNodeLabel || isVisLoading || visualizationHtml || visError);
-    // ----------------------------
-
-    // --- Return Statement (JSX) ---
-    return (
-        <div className={`app-container`}>
-            <h1>Visual-Tutor<span role="img" aria-label={isPlayful ? 'party popper' : 'robot'}>{isPlayful ? '🥳' : '🤖'}</span></h1>
-            <ReviewQueue />
-
-            {/* API Key Missing Errors */}
-            {isGroqKeyMissing && <p className="error-message critical-error">⚠️ Groq API Key missing. Mind Map & Chatbot disabled.</p>}
-            {isGeminiKeyMissing && <p className="error-message critical-error">⚠️ Gemini API Key missing. Visualization disabled.</p>}
-
-            {/* Input Panel */}
-            <form className="input-panel" onSubmit={handleGenerateMindMap}>
-                <div className="form-group" style={{ flexGrow: 2 }}>
-                    <label htmlFor="topic-input" className="input-label">Topic</label>
-                    <input
-                        type="text"
-                        id="topic-input"
-                        value={topic}
-                        onChange={(e) => setTopic(e.target.value)}
-                        placeholder={isGroqKeyMissing ? "Groq Key Missing" : "Enter topic..."}
-                        aria-label="Learning Topic"
-                        disabled={disableMainControls} // Use specific disable flag
-                    />
-                </div>
-                <div className="form-group">
-                    <label htmlFor="level-select" className="input-label">Level</label>
-                    <select
-                        id="level-select"
-                        value={level}
-                        onChange={(e) => setLevel(e.target.value)}
-                        aria-label="Select Learning Level"
-                        disabled={disableMainControls} // Use specific disable flag
-                    >
-                        <option value="Novice Explorer">{isPlayful ? '🌱 Space Cadet' : '🌱 Novice Explorer'}</option>
-                        <option value="Curious Apprentice">{isPlayful ? '🧐 Star Gazer' : '🧐 Curious Apprentice'}</option>
-                        <option value="Adept Scholar">{isPlayful ? '🎓 Galaxy Brain' : '🎓 Adept Scholar'}</option>
-                        <option value="Wise Master">{isPlayful ? '🧙 Cosmic Sage' : '🧙 Wise Master'}</option>
-                    </select>
-                </div>
-                <div className="button-container">
-                    <span className="button-description">Click to see the magic!</span>
-                    <button type="submit" className="submit-button" disabled={disableMainControls || !topic.trim()}>
-                        {isMapLoading ? 'Generating...' : '✨ Generate Map ✨'}
-                    </button>
-                </div>
-            </form>
-
-            {/* Map Generation Error */}
-            {mapError && !isGroqKeyMissing && <p className="error-message main-error">Mind Map Error: {mapError}</p>}
-
-            {/* Theme Controls Panel */}
-            <div className="controls-panel">
-                <div className="switch-container">
-                    <span className={`switch-label ${!isPlayful ? 'active' : ''}`}>Focused</span>
-                    <label className="switch">
-                        <input
-                           type="checkbox"
-                           checked={isPlayful}
-                           onChange={() => setIsPlayful(!isPlayful)}
-                           aria-label="Toggle Focused/Playful modes"
-                           // Disable toggle if any API key is missing or map is loading
-                           disabled={isGroqKeyMissing || isGeminiKeyMissing || isMapLoading}
-                         />
-                        <span className="slider"></span>
-                    </label>
-                    <span className={`switch-label ${isPlayful ? 'active' : ''}`}>Playful</span>
-                </div>
+  return (
+    <div className="min-h-screen bg-[var(--color-canvas)] pb-16">
+      <div className="mx-auto max-w-6xl px-4 pt-10 sm:px-6">
+        <header className="mb-8 flex flex-wrap items-center justify-between gap-4">
+          <div className="flex items-center gap-2.5">
+            <div className="flex h-10 w-10 items-center justify-center rounded-xl bg-[var(--accent)] text-white">
+              <Bot size={22} />
             </div>
+            <h1 className="text-2xl font-semibold tracking-tight text-ink-800">Visual Tutor</h1>
+          </div>
+          <label className="flex items-center gap-2 text-sm text-ink-600">
+            <span className={!isPlayful ? 'font-medium text-ink-800' : ''}>Focused</span>
+            <span className="relative inline-block h-6 w-11 shrink-0">
+              <input
+                type="checkbox"
+                checked={isPlayful}
+                onChange={() => setIsPlayful((p) => !p)}
+                className="peer sr-only"
+                aria-label="Toggle Focused/Playful tone"
+              />
+              <span className="absolute inset-0 cursor-pointer rounded-full bg-ink-300 transition peer-checked:bg-[var(--accent)]" />
+              <span className="pointer-events-none absolute left-0.5 top-0.5 h-5 w-5 rounded-full bg-white shadow transition peer-checked:translate-x-5" />
+            </span>
+            <span className={isPlayful ? 'font-medium text-ink-800' : ''}>Playful</span>
+          </label>
+        </header>
 
-            {/* Content Grid (Mind Map & Chatbot) */}
-            <div className="content-grid-two-cards" style={{ gridTemplateColumns: '1fr 1fr' }}>
-                {gridCardDefinitions.slice(0, 2).map((card, index) => {
-                    const baseTitle = isPlayful ? card.titlePlayful : card.title;
-                    const currentTitle = baseTitle.replace('[topic]', displayTopic);
-                    const currentIcon = isPlayful ? card.iconPlayful : card.icon;
-                    const animationDelay = `${0.3 + index * 0.1}s`;
-                    // Card is permanently disabled if its specific API key is missing
-                    const isCardPermanentlyDisabled = card.apiKeyMissing;
-                    // Dim the card if it's disabled OR if *any* API call is loading (unless it's the map loading its own data)
-                    const cardIsMapLoadingItself = card.id === 'mind-map' && isMapLoading;
-                    const dimCard = isCardPermanentlyDisabled || (isAnythingLoading && !cardIsMapLoadingItself);
+        {showResumeBanner && (
+          <button
+            type="button"
+            onClick={handleResume}
+            className="mb-6 flex w-full items-center gap-3 rounded-xl border border-ink-200 bg-white px-4 py-3 text-left text-sm shadow-sm transition hover:border-[var(--accent)]"
+          >
+            <History size={18} className="shrink-0 text-[var(--accent)]" />
+            <span className="text-ink-700">
+              Pick up where you left off: <span className="font-medium text-ink-800">{mastery.resumeSuggestion.topic}</span> ({mastery.resumeSuggestion.level})
+            </span>
+          </button>
+        )}
 
-                    // --- Determine if MindMap interaction should be temporarily disabled ---
-                    // Disable clicks if the card is permanently disabled OR if visualization is currently loading
-                    const disableMindMapInteraction = isCardPermanentlyDisabled || (card.id === 'mind-map' && isVisLoading);
-                    // ----------------------------------------------------------------------
+        <form onSubmit={handleGenerateMindMap} className="mb-6 flex flex-wrap items-end gap-3 rounded-xl border border-ink-200 bg-white p-5 shadow-sm">
+          <div className="min-w-[220px] flex-[2]">
+            <label htmlFor="topic-input" className="mb-1 block text-xs font-medium text-ink-500">
+              Topic
+            </label>
+            <input
+              id="topic-input"
+              type="text"
+              value={topic}
+              onChange={(e) => setTopic(e.target.value)}
+              placeholder="Enter a topic to explore…"
+              disabled={mindMap.isLoading}
+              className="w-full rounded-lg border border-ink-200 px-3 py-2 text-sm focus:border-[var(--accent)] focus:outline-none disabled:bg-ink-50"
+            />
+          </div>
+          <div className="min-w-[180px] flex-1">
+            <label htmlFor="level-select" className="mb-1 block text-xs font-medium text-ink-500">
+              Level
+            </label>
+            <select
+              id="level-select"
+              value={level}
+              onChange={(e) => setLevel(e.target.value)}
+              disabled={mindMap.isLoading}
+              className="w-full rounded-lg border border-ink-200 bg-white px-3 py-2 text-sm focus:border-[var(--accent)] focus:outline-none disabled:bg-ink-50"
+            >
+              {LEVELS.map((l) => (
+                <option key={l} value={l}>
+                  {l}
+                </option>
+              ))}
+            </select>
+          </div>
+          <button
+            type="submit"
+            disabled={mindMap.isLoading || !topic.trim()}
+            className="flex items-center gap-1.5 rounded-lg bg-[var(--accent)] px-5 py-2.5 text-sm font-medium text-white transition hover:opacity-90 disabled:opacity-50"
+          >
+            <Sparkles size={16} />
+            {mindMap.isLoading ? 'Generating…' : 'Generate Map'}
+          </button>
+        </form>
 
-                    return (
-                        <div key={card.id} className={`content-card ${isCardPermanentlyDisabled ? 'disabled-card' : ''}`} style={{ animationDelay, opacity: dimCard ? 0.6 : 1, position: 'relative' }}>
-                            {/* Overlay for permanent disable */}
-                            {isCardPermanentlyDisabled && <div className="api-key-missing-overlay">API Key Missing</div>}
+        {mindMap.error && (
+          <p className="mb-6 rounded-lg border border-rose-200 bg-rose-50 px-4 py-2.5 text-sm text-rose-700">{mindMap.error}</p>
+        )}
 
-                            {/* Card Header */}
-                            <div className="card-header">
-                                <span className="card-icon" role="img" aria-label={`${currentTitle} icon`}>{currentIcon}</span>
-                                <h3 className="card-title">{currentTitle}</h3>
-                            </div>
-
-                            {/* Card Description (Mind Map only) */}
-                            {card.id === 'mind-map' && (
-                                <p className="card-description">
-                                    {(isPlayful ? card.descriptionPlayful : card.description).replace('[topic]', displayTopic)}
-                                </p>
-                            )}
-
-                            {/* Card Content Area */}
-                            <div className="card-content-area" style={{ marginTop: card.id === 'mind-map' ? 'auto' : '0' }}> {/* Adjust margin */}
-                                {card.id === 'mind-map' ? (
-                                    <ErrorBoundary
-                                        resetKey={activeTopic}
-                                        fallbackTitle="Couldn't render this mind map"
-                                        fallbackMessage="The generated map data didn't render correctly. Try generating it again."
-                                    >
-                                        <MindMapViewer
-                                            key={activeTopic || 'initial-map'} // Re-mount only on generation, not every keystroke
-                                            nodes={mindMapData.nodes}
-                                            edges={mindMapData.edges}
-                                            isLoading={isMapLoading} // Pass map's own loading state
-                                            isDisabled={isCardPermanentlyDisabled} // Pass permanent disable state
-                                            // --- MODIFIED: Conditionally disable onNodeClick ---
-                                            onNodeClick={disableMindMapInteraction ? undefined : handleNodeClickGenerateVisualization}
-                                            // --------------------------------------------------
-                                        />
-                                    </ErrorBoundary>
-                                ) : card.id === 'chatbot' ? (
-                                    <Chatbot
-                                        key={activeTopic || 'initial-chat'} // Re-mount only on generation, not every keystroke
-                                        isChatActive={isChatActive}
-                                        systemPrompt={chatbotSystemPrompt}
-                                        displayTopic={displayTopic}
-                                        isPlayful={isPlayful}
-                                        isDisabled={isCardPermanentlyDisabled} // Chatbot also needs Groq key
-                                    />
-                                ) : null}
-                            </div>
-                        </div>
-                    );
-                })}
+        <div className="grid grid-cols-1 gap-6 lg:grid-cols-2">
+          <section className="flex h-[480px] flex-col rounded-xl border border-ink-200 bg-white p-5 shadow-sm">
+            <div className="mb-3 flex items-center gap-2">
+              <Brain size={18} className="text-[var(--accent)]" />
+              <h3 className="font-semibold text-ink-800">Mind Map</h3>
             </div>
+            <p className="mb-3 text-sm text-ink-500">Explore connections within {displayTopic}. Click a node to visualize it.</p>
+            <div className="min-h-0 flex-1">
+              <MindMapViewer
+                key={activeTopic || 'initial-map'}
+                nodes={mindMap.nodes}
+                edges={mindMap.edges}
+                isLoading={mindMap.isLoading}
+                onNodeClick={visualization.isLoading ? undefined : handleNodeClick}
+                masteryByNodeId={mastery.masteryByNodeId}
+              />
+            </div>
+          </section>
 
-            {/* Visualization Section (Conditionally Rendered) */}
-            {showVisualizationSection && (
-                (() => {
-                    const visCard = gridCardDefinitions.find(card => card.id === 'visualization');
-                    if (!visCard) return null; // Should not happen, but safe guard
-                    const isVisCardPermanentlyDisabled = visCard.apiKeyMissing;
-                    const visCardTitle = isPlayful ? visCard.titlePlayful : visCard.title;
-                    const visCardIcon = isPlayful ? visCard.iconPlayful : visCard.icon;
+          <section id="chat-panel" className="flex h-[480px] flex-col rounded-xl border border-ink-200 bg-white p-5 shadow-sm">
+            <div className="mb-3 flex items-center gap-2">
+              <MessageSquareText size={18} className="text-[var(--accent)]" />
+              <h3 className="font-semibold text-ink-800">AI Tutor — Tanya</h3>
+            </div>
+            <div className="min-h-0 flex-1">
+              <Chatbot
+                key={activeTopic || 'initial-chat'}
+                isChatActive={isChatActive}
+                topic={activeTopic}
+                level={activeLevel}
+                isPlayful={isPlayful}
+                displayTopic={displayTopic}
+                isDisabled={false}
+                seedContext={chatSeedContext}
+              />
+            </div>
+          </section>
+        </div>
 
-                    return (
-                        // --- ADDED: ref to the container div ---
-                        <div
-                           ref={visualizationContainerRef} // Assign the ref here
-                           className={`visualization-container content-card ${isVisCardPermanentlyDisabled ? 'disabled-card' : ''}`}
-                        >
-                            {/* Overlay for permanent disable */}
-                            {isVisCardPermanentlyDisabled && <div className="api-key-missing-overlay">API Key Missing</div>}
-
-                            {/* Card Header */}
-                            <div className="card-header">
-                                <span className="card-icon" role="img" aria-label={`${visCardTitle} icon`}>{visCardIcon}</span>
-                                <h3 className="card-title">{selectedNodeLabel ? `${selectedNodeLabel} Visualization` : visCardTitle}</h3>
-                            </div>
-
-                            {/* Visualization Generation Error (Only show if not permanently disabled) */}
-                            {visError && !isVisCardPermanentlyDisabled && <p className="error-message small">Visualization Error: {visError}</p>}
-
-                            {/* Card Content Area for Visualization */}
-                            <div className="card-content-area">
-                                <VisualizationViewer
-                                    htmlContent={visualizationHtml}
-                                    isLoading={isVisLoading} // Pass visualization loading state
-                                    error={visError} // Pass visualization error state
-                                    isDisabled={isVisCardPermanentlyDisabled} // Pass permanent disable state
-                                />
-                            </div>
-
-                            {!isVisCardPermanentlyDisabled && !isVisLoading && visualizationHtml && (
-                                <NodeQuiz
-                                    topic={activeTopic}
-                                    nodeId={selectedNodeId}
-                                    nodeLabel={selectedNodeLabel}
-                                    nodeSummary={selectedNodeSummary}
-                                    isDisabled={isGroqKeyMissing}
-                                />
-                            )}
-                        </div>
-                    );
-                })() // Immediately invoke the function
-            )}
-        </div> // End app-container
-    );
-    // -----------------------------
+        {showVisualizationSection && (
+          <section id="visualization-panel" className="mt-6 rounded-xl border border-ink-200 bg-white p-5 shadow-sm">
+            <div className="mb-1 flex items-center gap-2">
+              <Sparkles size={18} className="text-[var(--accent)]" />
+              <h3 className="font-semibold text-ink-800">{selectedNodeLabel || 'Visualization'}</h3>
+            </div>
+            <VisualizationRenderer
+              data={visualization.data}
+              isLoading={visualization.isLoading}
+              error={visualization.error}
+              onMicroCheckResult={handleMicroCheckResult}
+              onEngage={() => selectedNodeId && mastery.recordExplored(selectedNodeId, visualization.data?.widgetType)}
+              onExplainDifferently={handleExplainDifferently}
+              onAskTanya={handleAskTanya}
+            />
+          </section>
+        )}
+      </div>
+    </div>
+  );
 }
 
 export default App;
