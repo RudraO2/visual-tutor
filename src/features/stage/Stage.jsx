@@ -22,6 +22,8 @@ export default function Stage({
   onAsk,
   onRepair,
   onEvent,
+  onDepthChange,
+  onExplore,
   fallback = null,
 }) {
   const [depth, setDepth] = useState(5);
@@ -51,9 +53,13 @@ export default function Stage({
     const start = blueprint.rungs?.[0]?.depth ?? 5;
     setDepth(start);
     prevDepthRef.current = start;
+    onDepthChange?.(start);
     setLedger(null);
     ledgerAnchorRef.current = null;
     setFrameError(null);
+    // onDepthChange is intentionally omitted: it is a notification sink, and including it
+    // would re-seed controls whenever the parent re-creates the callback.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [blueprint]);
 
   const handleDepth = useCallback(
@@ -61,6 +67,7 @@ export default function Stage({
       const from = prevDepthRef.current;
       setDepth(next);
       prevDepthRef.current = next;
+      onDepthChange?.(next);
       // Climbing reveals what the shallower rung was leaving out. Descending does not
       // nag — going back to the simpler story is a legitimate thing to want.
       if (next > from && blueprint) {
@@ -75,7 +82,7 @@ export default function Stage({
         }
       }
     },
-    [blueprint],
+    [blueprint, onDepthChange],
   );
 
   const handleControl = useCallback((id, value) => {
@@ -207,12 +214,15 @@ export default function Stage({
         <div className="flex flex-wrap items-center gap-2 px-1">
           <span className="text-xs text-ink-400">Next:</span>
           {blueprint.relatedConcepts.map((c) => (
-            <span
+            <button
               key={c}
-              className="rounded-full border border-line px-2.5 py-1 text-xs text-ink-600"
+              type="button"
+              onClick={() => onExplore?.(c)}
+              disabled={!onExplore}
+              className="rounded-full border border-line px-2.5 py-1 text-xs text-ink-600 transition-colors hover:border-[var(--accent)] hover:text-[var(--accent)] disabled:cursor-default disabled:hover:border-line disabled:hover:text-ink-600"
             >
               {c}
-            </span>
+            </button>
           ))}
         </div>
       )}
