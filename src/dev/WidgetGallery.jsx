@@ -9,7 +9,7 @@ export default function WidgetGallery() {
       <h1 className="mb-6 text-2xl font-semibold text-ink-800">Widget Gallery (dev only)</h1>
       <div className="grid grid-cols-1 gap-8 md:grid-cols-2">
         {Object.entries(WIDGET_FIXTURES).map(([type, data]) => (
-          <div key={type} className="rounded-xl border border-ink-200 bg-white p-5 shadow-sm">
+          <div key={type} className="rounded-xl border border-ink-200 bg-surface p-5 shadow-sm">
             <VisualizationRenderer
               data={data}
               isLoading={false}

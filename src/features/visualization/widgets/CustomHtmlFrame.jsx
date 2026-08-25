@@ -45,7 +45,7 @@ export default function CustomHtmlFrame({ params }) {
   }, [params.html]);
 
   return (
-    <div className="h-[420px] w-full overflow-hidden rounded-lg border border-ink-200 bg-white">
+    <div className="h-[420px] w-full overflow-hidden rounded-lg border border-ink-200 bg-surface">
       <iframe
         ref={iframeRef}
         srcDoc={params.html}

@@ -42,7 +42,7 @@ export default function ComparisonTable({ params, onMicroCheckResult, onEngage }
           </thead>
           <tbody>
             {criteria.map((row, i) => (
-              <tr key={i} className={i % 2 === 0 ? 'bg-white' : 'bg-ink-50/50'}>
+              <tr key={i} className={i % 2 === 0 ? 'bg-surface' : 'bg-ink-50/50'}>
                 <th className="border-b border-ink-100 p-3 text-left font-medium text-ink-500">{row.label}</th>
                 {items.map((item) => (
                   <td key={item.id} className="border-b border-ink-100 p-3 text-ink-700">

@@ -3,6 +3,86 @@
 // exercised end-to-end in local dev with zero real API keys. Real validation/retry logic in
 // api/*.js still runs for real against this canned data.
 
+import { MOCK_SIMULATION_BODY } from './mockSimulation.js';
+
+const BLUEPRINT_FIXTURE = {
+  concept: 'Wave frequency and wavelength',
+  subject: 'physics',
+  rungs: [
+    {
+      depth: 5,
+      headline: 'Wiggle a rope faster and the bumps get closer together',
+      gist: 'Shake one end of a long rope up and down. Waves run along it. If you shake it faster, more bumps fit on the rope, so each bump gets narrower.',
+      simplifications: [
+        {
+          claim: 'The wave is the rope moving along.',
+          whatItLeavesOut:
+            'Nothing travels down the rope except the shape. Each bit of rope only bobs up and down in place. That distinction is what makes waves strange, but you cannot see it until you watch a single point instead of the whole rope.',
+          resolvedAtDepth: 14,
+        },
+      ],
+    },
+    {
+      depth: 10,
+      headline: 'Speed stays put, so faster shaking means shorter waves',
+      gist: 'How fast a wave travels is set by the rope itself — its tension and weight — not by how you shake it. So if you send more waves per second down a rope whose speed cannot change, each one has to be shorter.',
+      simplifications: [
+        {
+          claim: 'Wave speed is fixed by the material.',
+          whatItLeavesOut:
+            'True for a rope, and for light in a vacuum, but not in general. In many media the speed depends on frequency — which is dispersion, and it is why a prism splits white light into colours.',
+          resolvedAtDepth: 25,
+        },
+      ],
+    },
+    {
+      depth: 14,
+      headline: 'v = fλ',
+      gist: 'Wave speed equals frequency times wavelength. Because v is constant for a given medium, f and λ are inversely proportional: double the frequency and you halve the wavelength. Each particle oscillates about a fixed point; only energy and shape propagate.',
+      simplifications: [],
+    },
+    {
+      depth: 18,
+      headline: 'The travelling-wave solution y(x,t) = A·sin(kx − ωt)',
+      gist: 'Write k = 2π/λ for the wavenumber and ω = 2πf for angular frequency. Then v = ω/k. This form satisfies the wave equation ∂²y/∂t² = v²·∂²y/∂x², and the minus sign is what makes it travel in the +x direction rather than stand still.',
+      simplifications: [
+        {
+          claim: 'A single sine wave describes the motion.',
+          whatItLeavesOut:
+            'A pure sine has existed forever and is infinitely long, which no real wave is. Real pulses are superpositions of many frequencies, and that is exactly why they spread out as they travel.',
+          resolvedAtDepth: 25,
+        },
+      ],
+    },
+    {
+      depth: 25,
+      headline: 'Dispersion relations, group velocity, and where v = fλ stops being useful',
+      gist: 'ω(k) is the dispersion relation, and only for the non-dispersive case ω = vk does a single speed describe everything. Otherwise phase velocity ω/k and group velocity dω/dk differ — energy and information travel at the group velocity, which is why phase velocity exceeding c violates nothing.',
+      simplifications: [
+        {
+          claim: 'Even here: waves are treated as linear.',
+          whatItLeavesOut:
+            'Superposition assumes small amplitudes. Push hard enough and the medium responds non-linearly — waves steepen, shock, and can stop obeying v = fλ altogether. Solitons live in exactly that regime.',
+          resolvedAtDepth: 25,
+        },
+      ],
+    },
+  ],
+  stage: {
+    kind: 'sim',
+    controls: [
+      { id: 'amplitude', label: 'Amplitude', kind: 'slider', min: 0.1, max: 1, step: 0.05, default: 0.6 },
+      { id: 'frequency', label: 'Frequency', kind: 'slider', min: 0.25, max: 4, step: 0.25, unit: 'Hz', default: 1 },
+    ],
+    predictPrompt: 'If you double the frequency, what happens to the wavelength?',
+    expectedBehavior:
+      'Render a travelling sine wave. Amplitude scales height; frequency sets how many cycles fit across the canvas. Wave speed is held constant so wavelength visibly shrinks as frequency rises.',
+    visualPlan:
+      'A single wave on a dark field. At depth 10 a baseline appears, at 14 a grid, at 18 a measured wavelength bar, at 25 the governing equation.',
+  },
+  relatedConcepts: ['Wave speed', 'Dispersion', 'Standing waves', 'The Doppler effect'],
+};
+
 const MIND_MAP_FIXTURE = {
   nodes: [
     { id: 'root', data: { label: 'Photosynthesis' }, position: { x: 0, y: 0 } },
@@ -127,7 +207,7 @@ const WIDGET_FIXTURES = {
 
 const WIDGET_ORDER = Object.keys(WIDGET_FIXTURES);
 
-export { WIDGET_FIXTURES, MIND_MAP_FIXTURE };
+export { WIDGET_FIXTURES, MIND_MAP_FIXTURE, BLUEPRINT_FIXTURE };
 
 export function isMockAi() {
   return process.env.MOCK_AI === '1';
@@ -166,6 +246,14 @@ export function createMockGroqClient() {
             return { choices: [{ message: { content: JSON.stringify(MIND_MAP_FIXTURE) } }] };
           }
 
+          if (systemContent.includes('depth ladders')) {
+            // MOCK_FAIL_BLUEPRINT=1 forces schema-validation failure so the retry path is exercised.
+            if (process.env.MOCK_FAIL_BLUEPRINT === '1') {
+              return { choices: [{ message: { content: '{"concept":"broken"}' } }] };
+            }
+            return { choices: [{ message: { content: JSON.stringify(BLUEPRINT_FIXTURE) } }] };
+          }
+
           // Widget selector call: pick a fixture not in excludeWidgetTypes, cycling deterministically.
           const excludeMatch = lastUser.match(/Do NOT choose these widget types[^.]*: ([^.]*)\./);
           const excluded = excludeMatch ? excludeMatch[1].split(',').map((s) => s.trim()) : [];
@@ -177,16 +265,32 @@ export function createMockGroqClient() {
   };
 }
 
-export function createMockGeminiModel() {
+async function* streamText(text, chunkSize = 240) {
+  for (let i = 0; i < text.length; i += chunkSize) {
+    yield { text: text.slice(i, i + chunkSize) };
+  }
+}
+
+/*
+  Shaped like @google/genai (ai.models.*), not the deprecated @google/generative-ai
+  (model.generateContent -> response.text()). Keeping the mock honest to the real SDK is the
+  whole point of MOCK_AI: the production code paths in api/*.js must run unmodified.
+*/
+export function createMockGeminiClient() {
   return {
-    async generateContent() {
-      return {
-        response: {
-          promptFeedback: {},
-          text: () =>
-            '<div style="height:100%;display:flex;align-items:center;justify-content:center;font-family:sans-serif;">Mock Gemini fallback visualization</div>',
-        },
-      };
+    models: {
+      async generateContentStream() {
+        // MOCK_FAIL_SIM=1 makes Phase B fail so the widget-fallback tier is exercised.
+        if (process.env.MOCK_FAIL_SIM === '1') {
+          throw new Error('Mocked simulation-generation failure.');
+        }
+        return streamText(MOCK_SIMULATION_BODY);
+      },
+      async generateContent() {
+        return {
+          text: '<div style="height:100%;display:flex;align-items:center;justify-content:center;font-family:sans-serif;">Mock Gemini fallback visualization</div>',
+        };
+      },
     },
   };
 }
