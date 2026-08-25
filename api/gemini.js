@@ -3,7 +3,10 @@
 // server-only env var (no VITE_ prefix) in the Vercel project settings.
 import { GoogleGenerativeAI } from '@google/generative-ai';
 
-const MODEL_NAME = 'gemini-3.5-flash-lite';
+// Alias, not a pinned version — Google hot-swaps this to whatever the
+// current Flash-Lite release is (stable/preview/experimental), with 2 weeks'
+// notice by email before a breaking change lands behind it.
+const MODEL_NAME = 'gemini-flash-lite-latest';
 
 export default async function handler(req, res) {
   if (req.method !== 'POST') {
