@@ -24,7 +24,7 @@ function ConceptNode({ data }) {
   const style = MASTERY_STYLES[state];
   return (
     <div
-      className={`rounded-lg border-2 bg-white px-3 py-2 text-sm font-medium text-ink-800 shadow-sm transition hover:shadow-md ${style.border}`}
+      className={`rounded-lg border-2 bg-surface px-3 py-2 text-sm font-medium text-ink-800 shadow-sm transition hover:shadow-md ${style.border}`}
     >
       <Handle type="target" position={Position.Top} className="!bg-ink-300" />
       <div className="flex items-center gap-1.5">
@@ -73,7 +73,7 @@ function MindMapViewerInternal({ nodes: propNodes, edges: propEdges, isLoading, 
   return (
     <div className="relative h-full min-h-[360px] w-full overflow-hidden rounded-lg bg-ink-50">
       {isLoading && (
-        <div className="absolute inset-0 z-10 flex items-center justify-center bg-black/40 text-white">
+        <div className="absolute inset-0 z-10 flex items-center justify-center bg-black/40 text-accent-fg">
           Loading mind map…
         </div>
       )}

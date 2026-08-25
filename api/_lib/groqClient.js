@@ -17,6 +17,17 @@ export function getGroqClient() {
   return client;
 }
 
-export const MINDMAP_MODEL = 'openai/gpt-oss-20b';
-export const VISUALIZE_MODEL = 'openai/gpt-oss-20b';
-export const CHAT_MODEL = 'meta-llama/llama-4-scout-17b-16e-instruct';
+/*
+  Model IDs are env-overridable so a Groq deprecation is a config change, not a code change.
+
+  meta-llama/llama-4-scout-17b-16e-instruct was the chat model here until Groq deprecated it
+  in June 2026 (llama-3.3-70b-versatile went the same day). Both are replaced by
+  openai/gpt-oss-120b, which is Groq's recommended migration target.
+*/
+export const MINDMAP_MODEL = process.env.GROQ_MINDMAP_MODEL || 'openai/gpt-oss-20b';
+export const VISUALIZE_MODEL = process.env.GROQ_VISUALIZE_MODEL || 'openai/gpt-oss-20b';
+export const CHAT_MODEL = process.env.GROQ_CHAT_MODEL || 'openai/gpt-oss-120b';
+
+// Phase A of explorable generation. Pedagogy quality here drives everything downstream,
+// so this uses the larger model; at ~500 TPS a blueprint still lands inside the ~2s budget.
+export const BLUEPRINT_MODEL = process.env.GROQ_BLUEPRINT_MODEL || 'openai/gpt-oss-120b';

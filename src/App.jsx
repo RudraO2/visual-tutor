@@ -110,7 +110,7 @@ function App() {
       <div className="mx-auto max-w-6xl px-4 pt-10 sm:px-6">
         <header className="mb-8 flex flex-wrap items-center justify-between gap-4">
           <div className="flex items-center gap-2.5">
-            <div className="flex h-10 w-10 items-center justify-center rounded-xl bg-[var(--accent)] text-white">
+            <div className="flex h-10 w-10 items-center justify-center rounded-xl bg-[var(--accent)] text-accent-fg">
               <Bot size={22} />
             </div>
             <h1 className="text-2xl font-semibold tracking-tight text-ink-800">Visual Tutor</h1>
@@ -126,7 +126,7 @@ function App() {
                 aria-label="Toggle Focused/Playful tone"
               />
               <span className="absolute inset-0 cursor-pointer rounded-full bg-ink-300 transition peer-checked:bg-[var(--accent)]" />
-              <span className="pointer-events-none absolute left-0.5 top-0.5 h-5 w-5 rounded-full bg-white shadow transition peer-checked:translate-x-5" />
+              <span className="pointer-events-none absolute left-0.5 top-0.5 h-5 w-5 rounded-full bg-surface shadow transition peer-checked:translate-x-5" />
             </span>
             <span className={isPlayful ? 'font-medium text-ink-800' : ''}>Playful</span>
           </label>
@@ -136,7 +136,7 @@ function App() {
           <button
             type="button"
             onClick={handleResume}
-            className="mb-6 flex w-full items-center gap-3 rounded-xl border border-ink-200 bg-white px-4 py-3 text-left text-sm shadow-sm transition hover:border-[var(--accent)]"
+            className="mb-6 flex w-full items-center gap-3 rounded-xl border border-ink-200 bg-surface px-4 py-3 text-left text-sm shadow-sm transition hover:border-[var(--accent)]"
           >
             <History size={18} className="shrink-0 text-[var(--accent)]" />
             <span className="text-ink-700">
@@ -145,7 +145,7 @@ function App() {
           </button>
         )}
 
-        <form onSubmit={handleGenerateMindMap} className="mb-6 flex flex-wrap items-end gap-3 rounded-xl border border-ink-200 bg-white p-5 shadow-sm">
+        <form onSubmit={handleGenerateMindMap} className="mb-6 flex flex-wrap items-end gap-3 rounded-xl border border-ink-200 bg-surface p-5 shadow-sm">
           <div className="min-w-[220px] flex-[2]">
             <label htmlFor="topic-input" className="mb-1 block text-xs font-medium text-ink-500">
               Topic
@@ -169,7 +169,7 @@ function App() {
               value={level}
               onChange={(e) => setLevel(e.target.value)}
               disabled={mindMap.isLoading}
-              className="w-full rounded-lg border border-ink-200 bg-white px-3 py-2 text-sm focus:border-[var(--accent)] focus:outline-none disabled:bg-ink-50"
+              className="w-full rounded-lg border border-ink-200 bg-surface px-3 py-2 text-sm focus:border-[var(--accent)] focus:outline-none disabled:bg-ink-50"
             >
               {LEVELS.map((l) => (
                 <option key={l} value={l}>
@@ -181,7 +181,7 @@ function App() {
           <button
             type="submit"
             disabled={mindMap.isLoading || !topic.trim()}
-            className="flex items-center gap-1.5 rounded-lg bg-[var(--accent)] px-5 py-2.5 text-sm font-medium text-white transition hover:opacity-90 disabled:opacity-50"
+            className="flex items-center gap-1.5 rounded-lg bg-[var(--accent)] px-5 py-2.5 text-sm font-medium text-accent-fg transition hover:opacity-90 disabled:opacity-50"
           >
             <Sparkles size={16} />
             {mindMap.isLoading ? 'Generating…' : 'Generate Map'}
@@ -193,7 +193,7 @@ function App() {
         )}
 
         <div className="grid grid-cols-1 gap-6 lg:grid-cols-2">
-          <section className="flex h-[480px] flex-col rounded-xl border border-ink-200 bg-white p-5 shadow-sm">
+          <section className="flex h-[480px] flex-col rounded-xl border border-ink-200 bg-surface p-5 shadow-sm">
             <div className="mb-3 flex items-center gap-2">
               <Brain size={18} className="text-[var(--accent)]" />
               <h3 className="font-semibold text-ink-800">Mind Map</h3>
@@ -211,7 +211,7 @@ function App() {
             </div>
           </section>
 
-          <section id="chat-panel" className="flex h-[480px] flex-col rounded-xl border border-ink-200 bg-white p-5 shadow-sm">
+          <section id="chat-panel" className="flex h-[480px] flex-col rounded-xl border border-ink-200 bg-surface p-5 shadow-sm">
             <div className="mb-3 flex items-center gap-2">
               <MessageSquareText size={18} className="text-[var(--accent)]" />
               <h3 className="font-semibold text-ink-800">AI Tutor — Tanya</h3>
@@ -232,7 +232,7 @@ function App() {
         </div>
 
         {showVisualizationSection && (
-          <section id="visualization-panel" className="mt-6 rounded-xl border border-ink-200 bg-white p-5 shadow-sm">
+          <section id="visualization-panel" className="mt-6 rounded-xl border border-ink-200 bg-surface p-5 shadow-sm">
             <div className="mb-1 flex items-center gap-2">
               <Sparkles size={18} className="text-[var(--accent)]" />
               <h3 className="font-semibold text-ink-800">{selectedNodeLabel || 'Visualization'}</h3>

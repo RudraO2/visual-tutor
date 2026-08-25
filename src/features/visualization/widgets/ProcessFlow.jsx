@@ -30,7 +30,7 @@ export default function ProcessFlow({ params, onMicroCheckResult, onEngage }) {
                 type="button"
                 onClick={() => handleStepClick(step)}
                 className={`min-w-[140px] rounded-lg border p-3 text-left text-sm transition ${
-                  isExpanded ? 'border-[var(--accent)] bg-[var(--accent-soft)]' : 'border-ink-200 bg-white hover:border-ink-400'
+                  isExpanded ? 'border-[var(--accent)] bg-[var(--accent-soft)]' : 'border-ink-200 bg-surface hover:border-ink-400'
                 } ${answeredId && isAnswered && !isCorrectAnswer ? 'border-rose-400' : ''} ${
                   isCorrectAnswer ? 'border-teal-500' : ''
                 }`}

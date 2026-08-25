@@ -9,6 +9,7 @@ import LandingPage from './LandingPage.jsx';
 // This import (and the route below) are dead code in production: Vite inlines
 // import.meta.env.DEV to `false` there, so Rollup drops both the branch and the import.
 import WidgetGallery from './dev/WidgetGallery.jsx';
+import StageGallery from './dev/StageGallery.jsx';
 
 createRoot(document.getElementById('root')).render(
   <React.StrictMode>
@@ -17,6 +18,7 @@ createRoot(document.getElementById('root')).render(
         <Route path="/" element={<LandingPage />} />
         <Route path="/app" element={<App />} />
         {import.meta.env.DEV && <Route path="/dev/widgets" element={<WidgetGallery />} />}
+        {import.meta.env.DEV && <Route path="/dev/stage" element={<StageGallery />} />}
       </Routes>
     </BrowserRouter>
   </React.StrictMode>

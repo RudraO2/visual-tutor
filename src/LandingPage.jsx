@@ -36,7 +36,7 @@ function LandingPage() {
     >
       <div className="mx-auto max-w-4xl px-6 py-20 text-center">
         <MotionDiv variants={itemVariants} className="mb-10">
-          <div className="mx-auto mb-5 flex h-14 w-14 items-center justify-center rounded-2xl bg-[var(--accent)] text-white">
+          <div className="mx-auto mb-5 flex h-14 w-14 items-center justify-center rounded-2xl bg-[var(--accent)] text-accent-fg">
             <Bot size={28} />
           </div>
           <h1 className="text-4xl font-semibold tracking-tight text-ink-800 sm:text-5xl">Visual Tutor</h1>
@@ -49,7 +49,7 @@ function LandingPage() {
           {steps.map((step, i) => {
             const Icon = step.icon;
             return (
-              <MotionDiv key={step.title} variants={itemVariants} className="rounded-xl border border-ink-200 bg-white p-5 shadow-sm">
+              <MotionDiv key={step.title} variants={itemVariants} className="rounded-xl border border-ink-200 bg-surface p-5 shadow-sm">
                 <div className="mb-2 flex items-center gap-2">
                   <Icon size={18} className="text-[var(--accent)]" />
                   <span className="text-xs font-medium text-ink-400">Step {i + 1}</span>
@@ -64,7 +64,7 @@ function LandingPage() {
         <MotionDiv variants={itemVariants}>
           <Link
             to="/app"
-            className="inline-flex items-center gap-2 rounded-lg bg-[var(--accent)] px-6 py-3 text-sm font-medium text-white shadow-sm transition hover:opacity-90"
+            className="inline-flex items-center gap-2 rounded-lg bg-[var(--accent)] px-6 py-3 text-sm font-medium text-accent-fg shadow-sm transition hover:opacity-90"
           >
             <Sparkles size={16} /> Start exploring
           </Link>
