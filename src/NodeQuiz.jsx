@@ -1,5 +1,6 @@
 import React, { useEffect, useState, useCallback } from 'react';
 import QuizPanel from './QuizPanel';
+import { callGroq } from './apiClient';
 import { buildQuizPrompt, GROQ_MODEL } from './prompts';
 import { addQuizItems, getCardsForNode, hasQuizItems, reviewCard } from './srs';
 
@@ -7,7 +8,7 @@ import { addQuizItems, getCardsForNode, hasQuizItems, reviewCard } from './srs';
 // every node click: it's a second LLM call the learner might not want, and
 // once generated for a node the questions are cached in localStorage
 // permanently (see srs.js), so there's no real cost to waiting for the ask.
-export default function NodeQuiz({ groq, topic, nodeId, nodeLabel, nodeSummary, isDisabled }) {
+export default function NodeQuiz({ topic, nodeId, nodeLabel, nodeSummary, isDisabled }) {
   const [cards, setCards] = useState(() => (topic && nodeId ? getCardsForNode(topic, nodeId) : []));
   const [isGenerating, setIsGenerating] = useState(false);
   const [error, setError] = useState(null);
@@ -22,17 +23,17 @@ export default function NodeQuiz({ groq, topic, nodeId, nodeLabel, nodeSummary, 
   }, []);
 
   const handleGenerate = useCallback(async () => {
-    if (!groq || !topic || !nodeId || isGenerating) return;
+    if (!topic || !nodeId || isGenerating) return;
     setIsGenerating(true);
     setError(null);
     try {
-      const completion = await groq.chat.completions.create({
+      const completion = await callGroq({
         messages: [{ role: 'user', content: buildQuizPrompt(topic, nodeLabel, nodeSummary) }],
         model: GROQ_MODEL,
         temperature: 0.4,
         response_format: { type: 'json_object' },
       });
-      const raw = completion.choices[0]?.message?.content;
+      const raw = completion.content;
       if (!raw) throw new Error('No response received.');
       const parsed = JSON.parse(raw);
       if (!Array.isArray(parsed.items) || parsed.items.length === 0) {
@@ -46,7 +47,7 @@ export default function NodeQuiz({ groq, topic, nodeId, nodeLabel, nodeSummary, 
     } finally {
       setIsGenerating(false);
     }
-  }, [groq, topic, nodeId, nodeLabel, nodeSummary, isGenerating]);
+  }, [topic, nodeId, nodeLabel, nodeSummary, isGenerating]);
 
   if (isDisabled || !nodeId) return null;
 

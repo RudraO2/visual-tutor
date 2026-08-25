@@ -9,47 +9,28 @@ import NodeQuiz from './NodeQuiz';
 import ReviewQueue from './ReviewQueue';
 import VisualizationViewer from './VisualizationViewer'; // Make sure this path is correct
 import Chatbot from './Chatbot'; // Make sure this path is correct
-import Groq from 'groq-sdk';
-import { GoogleGenerativeAI } from '@google/generative-ai';
+import { callGroq, callGemini } from './apiClient';
 import { MINDMAP_SYSTEM_PROMPT, buildVisualizationPrompt, generateChatbotSystemPrompt, GROQ_MODEL } from './prompts';
 import { validateMindMapData } from './graphLayout';
 
-// --- API Configurations ---
-const GROQ_API_KEY = import.meta.env.VITE_GROQ_API_KEY;
-const GEMINI_API_KEY = import.meta.env.VITE_GEMINI_API_KEY;
-
-// --- API Key Status ---
-const isGroqKeyMissing = !GROQ_API_KEY;
-const isGeminiKeyMissing = !GEMINI_API_KEY;
-
-// --- SDK Initializations ---
-let groq = null;
-let genAI = null;
-let geminiModel = null;
-
-if (!isGroqKeyMissing) {
-    try {
-        groq = new Groq({ apiKey: GROQ_API_KEY, dangerouslyAllowBrowser: true });
-    } catch (error) {
-        console.error("Error initializing Groq SDK:", error);
-    }
-} else {
-    console.warn("Groq API Key (VITE_GROQ_API_KEY) not found.");
-}
-
-if (!isGeminiKeyMissing) {
-    try {
-        genAI = new GoogleGenerativeAI(GEMINI_API_KEY);
-        // Use a specific model name that supports the features you need
-        geminiModel = genAI.getGenerativeModel({ model: "gemini-3.1-flash-lite-preview" }); 
-    } catch (error) {
-        console.error("Error initializing Gemini SDK:", error);
-    }
-} else {
-    console.warn("Gemini API Key not provided or invalid.");
-}
-
 function App() {
+    // --- API Key Status (reported by the server; no keys ever reach the client) ---
+    const [isGroqKeyMissing, setIsGroqKeyMissing] = useState(false);
+    const [isGeminiKeyMissing, setIsGeminiKeyMissing] = useState(false);
+
+    useEffect(() => {
+        let cancelled = false;
+        fetch('/api/status')
+            .then((res) => res.json())
+            .then((data) => {
+                if (cancelled) return;
+                setIsGroqKeyMissing(!data.groqConfigured);
+                setIsGeminiKeyMissing(!data.geminiConfigured);
+            })
+            .catch((err) => console.error('Failed to check API key status:', err));
+        return () => { cancelled = true; };
+    }, []);
+    // --------------------------------------------------------------------------
     // --- State variables ---
     const [topic, setTopic] = useState('');
     // activeTopic only changes when a generation actually happens, unlike `topic`
@@ -125,7 +106,6 @@ function App() {
         if (e) e.preventDefault();
 
         if (isGroqKeyMissing) { setMapError("Groq API Key missing."); return; }
-        if (!groq) { setMapError("Configuration Error: Groq SDK failed to initialize."); return; }
         if (!topic.trim()) { setMapError('Please enter a topic.'); return; }
 
         console.log('Generating Mind Map for:', topic, 'Level:', level, 'Playful:', isPlayful);
@@ -143,17 +123,16 @@ function App() {
         setChatbotSystemPrompt(generateChatbotSystemPrompt(topic, level, isPlayful)); // Set prompt
 
         try {
-            const chatCompletion = await groq.chat.completions.create({
+            const chatCompletion = await callGroq({
                 messages: [
                     { role: "system", content: MINDMAP_SYSTEM_PROMPT },
                     { role: "user", content: `Generate a mind map for the topic: ${topic}` }
                 ],
                 model: GROQ_MODEL,
                 temperature: 0.3,
-                stream: false, // Ensure stream is false for JSON format
                 response_format: { type: "json_object" } // Request JSON output
             });
-            const messageContent = chatCompletion.choices[0]?.message?.content;
+            const messageContent = chatCompletion.content;
             if (!messageContent) {
                 throw new Error("No content received from Groq API for mind map.");
             }
@@ -184,7 +163,6 @@ function App() {
         // Prevent triggering if already loading or Gemini key is missing
         if (isVisLoading || isGeminiKeyMissing) return;
 
-        if (!geminiModel) { setVisError("Configuration Error: Gemini SDK failed to initialize."); return; }
         if (!topic || !nodeLabel) { setVisError("Please generate a map and click a node first."); return; }
 
         // --- Scroll into view BEFORE starting the load ---
@@ -215,16 +193,14 @@ function App() {
 
         try {
             const prompt = buildVisualizationPrompt(topic, nodeLabel, nodeSummary, level, isPlayful);
-            const result = await geminiModel.generateContent(prompt);
+            const { text, blockReason } = await callGemini(prompt);
             if (isStale()) return; // a newer request has since taken over; drop this response
-            const response = await result.response;
 
             // Check for safety blocks
-            if (response.promptFeedback?.blockReason) {
-                throw new Error(`Visualization blocked due to: ${response.promptFeedback.blockReason}`);
+            if (blockReason) {
+                throw new Error(`Visualization blocked due to: ${blockReason}`);
             }
 
-            const text = response.text();
             if (!text) {
                 throw new Error("Empty response received from Gemini for visualization.");
             }
@@ -240,7 +216,7 @@ function App() {
         } finally {
             if (!isStale()) setIsVisLoading(false); // <<< CLEAR LOADING STATE (re-enables map clicks)
         }
-    }, [topic, level, isPlayful, isGeminiKeyMissing, geminiModel, isVisLoading, visualizationContainerRef]);
+    }, [topic, level, isPlayful, isGeminiKeyMissing, isVisLoading, visualizationContainerRef]);
     // ---------------
 
     // --- Render Logic Variables ---
@@ -382,7 +358,6 @@ function App() {
                                         key={activeTopic || 'initial-chat'} // Re-mount only on generation, not every keystroke
                                         isChatActive={isChatActive}
                                         systemPrompt={chatbotSystemPrompt}
-                                        groq={groq} // Pass initialized Groq SDK
                                         displayTopic={displayTopic}
                                         isPlayful={isPlayful}
                                         isDisabled={isCardPermanentlyDisabled} // Chatbot also needs Groq key
@@ -433,7 +408,6 @@ function App() {
 
                             {!isVisCardPermanentlyDisabled && !isVisLoading && visualizationHtml && (
                                 <NodeQuiz
-                                    groq={groq}
                                     topic={activeTopic}
                                     nodeId={selectedNodeId}
                                     nodeLabel={selectedNodeLabel}

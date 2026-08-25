@@ -4,9 +4,12 @@ import { marked } from 'marked'; // Import marked library
 import DOMPurify from 'dompurify'; // Sanitizes LLM-generated HTML before it is ever injected into the DOM
 import katex from 'katex';
 import 'katex/dist/katex.min.css';
+import { callGroq } from './apiClient';
 
 // --- Constants ---
-const CHAT_MODEL = 'meta-llama/llama-4-scout-17b-16e-instruct';
+// Vision-capable (image uploads go through this) and current on Groq as of Aug 2026 —
+// llama-4-scout/-maverick were both deprecated earlier in 2026.
+const CHAT_MODEL = 'qwen/qwen3.6-27b';
 
 // KaTeX render options (used by renderToString)
 const katexDisplayOptions = { throwOnError: false, displayMode: true };
@@ -60,7 +63,6 @@ const renderKatexInHtml = (htmlString) => {
 function Chatbot({
     isChatActive,    // Boolean to enable/disable chat
     systemPrompt,    // The dynamic system prompt string
-    groq,            // The initialized Groq SDK instance
     displayTopic,    // For context
     isPlayful,       // For potential tone adjustments (used in prompt)
     isDisabled       // If the card itself is disabled (e.g., API key missing)
@@ -180,17 +182,16 @@ function Chatbot({
 
     // API Call Logic (fetchBotResponse - No change)
     const fetchBotResponse = useCallback(async (currentChatHistory) => {
-        if (!groq) { addMessage('bot', "Error: Groq SDK is not initialized.", true); return; }
         if (!currentChatHistory || currentChatHistory.length === 0 || (currentChatHistory.length === 1 && currentChatHistory[0].role === 'system')) {
              addMessage('bot', "Error: Chat history is incomplete for API call.", true); return;
         }
         setIsBotTyping(true);
         try {
-            const response = await groq.chat.completions.create({
+            const response = await callGroq({
                 model: CHAT_MODEL, messages: currentChatHistory, max_tokens: 1500,
             });
-            const botReply = response.choices[0]?.message?.content;
-            const botRole = response.choices[0]?.message?.role || 'assistant';
+            const botReply = response.content;
+            const botRole = response.role || 'assistant';
             if (botReply) {
                 addMessage('bot', botReply); // Pass raw text to addMessage
                 setChatHistory(prev => [...prev, { role: botRole, content: botReply }]);
@@ -201,7 +202,7 @@ function Chatbot({
         } finally {
             setIsBotTyping(false);
         }
-    }, [groq]); // Keep dependency only on groq
+    }, []);
 
     // Event Handler (handleSendMessage - No change)
     const handleSendMessage = (e) => {

@@ -9,30 +9,35 @@ An AI-powered study tool: describe any topic, get a hierarchical knowledge map, 
 - **AI tutor ("Tanya")** — a Groq-backed, vision-capable chat tutor that periodically asks the learner to explain concepts back (self-explanation checkpoints) and can diagnose a photographed attempt at a problem rather than just captioning it.
 - **Retrieval practice** — on-demand quiz generation per concept, scheduled with a client-side SM-2 spaced-repetition algorithm (localStorage-backed) and a cross-session "due for review" queue.
 
-No backend: everything runs client-side against the Groq and Gemini APIs directly from the browser, and study progress lives in the browser's `localStorage`.
+The React app is a static SPA; Groq and Gemini calls go through two small Vercel serverless functions (`/api/groq`, `/api/gemini`) that hold the API keys server-side, so no key ever reaches the browser. Study progress lives in the browser's `localStorage`.
 
 ## Configuration
 
 Requires API keys for Groq and Google Gemini.
 
 1. Get keys from [Groq Cloud](https://console.groq.com/keys) and [Google AI Studio](https://aistudio.google.com/app/apikey).
-2. Create a `.env` file in the project root:
+2. Copy `.env.example` to `.env` and fill in:
    ```env
-   VITE_GROQ_API_KEY=your_groq_api_key
-   VITE_GEMINI_API_KEY=your_gemini_api_key
+   GROQ_API_KEY=your_groq_api_key
+   GEMINI_API_KEY=your_gemini_api_key
    ```
-   Features tied to a missing key are disabled with a visible notice rather than failing silently.
+   No `VITE_` prefix — these must stay server-only, or Vite will bundle them into client JS. In production (Vercel), set these as project environment variables instead of a committed `.env` file.
 
-**Note on client-side keys:** because this is a static app with no backend, both API keys ship to the browser. Restrict the Gemini key by HTTP referrer in Google Cloud Console; Groq currently has no equivalent restriction, so set a spend cap/usage alert on the Groq dashboard instead.
+   Features tied to a missing key are disabled with a visible notice (checked via `/api/status`, which reports presence only, never the key values).
 
 ## Running locally
 
+This app needs the `/api` functions running alongside Vite, so use the Vercel CLI rather than `vite` directly:
+
 ```bash
+npm install -g vercel   # once
 npm install
-npm run dev
+vercel dev
 ```
 
-Build for production with `npm run build`; preview the build with `npm run preview`.
+`npm run dev` alone will start the SPA but the Groq/Gemini proxy routes won't be served, so mind maps, visualizations, chat, and quizzes will fail.
+
+Build for production with `npm run build`; deploy with `vercel --prod` (or push to a Vercel-connected GitHub repo).
 
 ## Project structure
 
