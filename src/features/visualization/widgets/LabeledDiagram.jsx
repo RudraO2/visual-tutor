@@ -49,7 +49,7 @@ export default function LabeledDiagram({ params, onMicroCheckResult, onEngage })
               type="button"
               onClick={() => handleClick(h)}
               style={{ left: `${h.x}%`, top: `${h.y}%` }}
-              className={`absolute -translate-x-1/2 -translate-y-1/2 rounded-full border-2 bg-white px-2 py-1 text-xs font-medium shadow-sm transition ${
+              className={`absolute -translate-x-1/2 -translate-y-1/2 rounded-full border-2 bg-surface px-2 py-1 text-xs font-medium shadow-sm transition ${
                 isActive ? 'border-[var(--accent)] text-[var(--accent)]' : 'border-ink-300 text-ink-600 hover:border-ink-500'
               } ${isAnswered && !isCorrect ? 'border-rose-400' : ''} ${isCorrect ? 'border-teal-500' : ''}`}
             >
@@ -60,7 +60,7 @@ export default function LabeledDiagram({ params, onMicroCheckResult, onEngage })
       </div>
 
       {active && (
-        <div className="rounded-md border border-ink-200 bg-white p-3 text-sm">
+        <div className="rounded-md border border-ink-200 bg-surface p-3 text-sm">
           <span className="font-medium text-ink-800">{active.label}: </span>
           <span className="text-ink-600">{active.description}</span>
         </div>

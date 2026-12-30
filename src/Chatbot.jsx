@@ -179,7 +179,7 @@ export default function Chatbot({ isChatActive, topic, level, isPlayful, display
         : 'Ask Tanya anything…';
 
   return (
-    <div className="flex h-full flex-col overflow-hidden rounded-lg bg-white">
+    <div className="flex h-full flex-col overflow-hidden rounded-lg bg-surface">
       <div ref={chatAreaRef} className="flex flex-1 flex-col gap-2.5 overflow-y-auto p-4">
         {messages.map((message) => (
           <div
@@ -187,7 +187,7 @@ export default function Chatbot({ isChatActive, topic, level, isPlayful, display
             className={`max-w-[85%] rounded-2xl px-3.5 py-2 text-sm leading-relaxed shadow-sm ${
               message.sender === 'bot'
                 ? `self-start rounded-bl-sm ${message.isError ? 'bg-rose-50 text-rose-700' : 'bg-ink-50 text-ink-800'}`
-                : 'self-end rounded-br-sm bg-[var(--accent)] text-white'
+                : 'self-end rounded-br-sm bg-[var(--accent)] text-accent-fg'
             }`}
           >
             {message.htmlContent ? (
@@ -214,7 +214,7 @@ export default function Chatbot({ isChatActive, topic, level, isPlayful, display
               <button
                 type="button"
                 onClick={removeImage}
-                className="absolute -right-1.5 -top-1.5 flex h-4 w-4 items-center justify-center rounded-full bg-rose-500 text-white"
+                className="absolute -right-1.5 -top-1.5 flex h-4 w-4 items-center justify-center rounded-full bg-rose-500 text-accent-fg"
               >
                 <X size={10} />
               </button>
@@ -242,12 +242,12 @@ export default function Chatbot({ isChatActive, topic, level, isPlayful, display
             }}
             rows={1}
             disabled={disableInput}
-            className="max-h-24 flex-1 resize-none rounded-2xl border border-ink-200 bg-white px-3.5 py-2.5 text-sm focus:border-[var(--accent)] focus:outline-none disabled:bg-ink-100"
+            className="max-h-24 flex-1 resize-none rounded-2xl border border-ink-200 bg-surface px-3.5 py-2.5 text-sm focus:border-[var(--accent)] focus:outline-none disabled:bg-ink-100"
           />
           <button
             type="submit"
             disabled={disableInput || (!inputText.trim() && !uploadedImageBase64)}
-            className="flex h-10 w-10 shrink-0 items-center justify-center rounded-full bg-[var(--accent)] text-white hover:opacity-90 disabled:opacity-50"
+            className="flex h-10 w-10 shrink-0 items-center justify-center rounded-full bg-[var(--accent)] text-accent-fg hover:opacity-90 disabled:opacity-50"
             aria-label="Send message"
           >
             <Send size={17} />

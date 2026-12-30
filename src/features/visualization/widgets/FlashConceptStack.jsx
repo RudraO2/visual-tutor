@@ -39,7 +39,7 @@ export default function FlashConceptStack({ params, onEngage }) {
       <button
         type="button"
         onClick={handleFlip}
-        className="flex h-40 w-full max-w-sm cursor-pointer items-center justify-center rounded-xl border border-ink-200 bg-white p-6 text-center shadow-sm transition hover:shadow-md"
+        className="flex h-40 w-full max-w-sm cursor-pointer items-center justify-center rounded-xl border border-ink-200 bg-surface p-6 text-center shadow-sm transition hover:shadow-md"
       >
         <span className={flipped ? 'text-sm text-ink-600' : 'text-lg font-medium text-ink-800'}>
           {flipped ? card.back : card.front}

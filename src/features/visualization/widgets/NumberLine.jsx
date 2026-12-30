@@ -94,7 +94,7 @@ export default function NumberLine({ params, onMicroCheckResult }) {
                 type="button"
                 onClick={handleCheck}
                 disabled={guess === ''}
-                className="rounded-md bg-[var(--accent)] px-3 py-1.5 text-sm font-medium text-white hover:opacity-90 disabled:opacity-50"
+                className="rounded-md bg-[var(--accent)] px-3 py-1.5 text-sm font-medium text-accent-fg hover:opacity-90 disabled:opacity-50"
               >
                 Check
               </button>

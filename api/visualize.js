@@ -1,10 +1,11 @@
 import { getGroqClient, VISUALIZE_MODEL } from './_lib/groqClient.js';
-import { getGeminiModel } from './_lib/geminiClient.js';
+import { getGeminiClient, SIM_MODEL } from './_lib/geminiClient.js';
 import { ApiError, sendError } from './_lib/httpErrors.js';
 import {
   VisualizeRequestSchema,
   VisualizationResponseSchema,
 } from '../src/lib/schemas/visualization.js';
+import { SANDBOX_CSP } from '../src/lib/explorable/document.js';
 import {
   WIDGET_SELECTOR_SYSTEM_PROMPT,
   buildVisualizationUserPrompt,
@@ -12,7 +13,10 @@ import {
   buildCustomHtmlUserPrompt,
 } from '../src/lib/prompts/visualization.js';
 
-const CSP_META = `<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; img-src data: https:; connect-src 'none'; frame-src 'none';">`;
+// Shares the hardened policy used by generated simulations rather than keeping a second,
+// looser copy in sync by hand. Notably drops the old `img-src https:`, which was an
+// exfiltration channel a widget has no legitimate use for.
+const CSP_META = `<meta http-equiv="Content-Security-Policy" content="${SANDBOX_CSP}">`;
 
 function stripFences(text) {
   return text.replace(/^```(?:json|html)?\s*|\s*```$/g, '').trim();
@@ -32,13 +36,15 @@ async function generateWidgetJson(groq, messages) {
 }
 
 async function generateCustomHtmlFallback({ topic, nodeLabel, level }) {
-  const model = getGeminiModel();
-  const result = await model.generateContent(buildCustomHtmlUserPrompt({ topic, nodeLabel, level }));
-  const response = await result.response;
+  const ai = getGeminiClient();
+  const response = await ai.models.generateContent({
+    model: SIM_MODEL,
+    contents: buildCustomHtmlUserPrompt({ topic, nodeLabel, level }),
+  });
   if (response.promptFeedback?.blockReason) {
     throw new Error(`Visualization blocked: ${response.promptFeedback.blockReason}`);
   }
-  const text = response.text();
+  const text = response.text;
   if (!text) throw new Error('Empty response from the fallback visualization model.');
   const html = CSP_META + stripFences(text);
   return {
